@@ -6,7 +6,7 @@ import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 import { createChibiMesh } from "./chibi.js";
-import { store } from "./store.js";
+import { CHIBI_PRESETS, store } from "./store.js";
 import { createContactShadow, createGeometricRugTexture, getSoftGlowTexture } from "./materials.js";
 import {
   createAsphaltPBR,
@@ -961,13 +961,14 @@ export class Office3DScene {
         : new THREE.Vector3(-4 + (idx % 4) * 2, 0.14, 0);
 
       let actor = this.chibiActors.get(emp.id);
-      if (!actor || actor.chibiType !== emp.chibiType) {
+      const effectiveGender = emp.gender || CHIBI_PRESETS[emp.chibiType % CHIBI_PRESETS.length]?.gender;
+      if (!actor || actor.chibiType !== emp.chibiType || actor.gender !== effectiveGender) {
         if (actor) {
           this.scene.remove(actor.mesh);
           actor.nameEl.remove();
           actor.bubbleEl.remove();
         }
-        const mesh = createChibiMesh(emp.chibiType);
+        const mesh = createChibiMesh(emp.chibiType, emp.gender || null);
         this.scene.add(mesh);
 
         const nameEl = document.createElement("div");
@@ -981,6 +982,7 @@ export class Office3DScene {
         actor = {
           empId: emp.id,
           chibiType: emp.chibiType,
+          gender: effectiveGender,
           mesh,
           nameEl,
           bubbleEl,

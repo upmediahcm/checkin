@@ -385,7 +385,58 @@ export class UIController {
     const s = store.state;
 
     if (this.adminTab === "staff") {
+      const me = this.app.currentUser;
+      const myPreset = CHIBI_PRESETS[(me?.chibiType || 0) % 10];
+      const myGender = me?.gender || myPreset.gender;
+      const candidates = s.employees.filter((e) => e.id !== me?.id);
       body = `
+        <form id="admin-director-profile" class="card-box" style="border:2px solid #ffd43b;background:#fffdf2;">
+          <h3>👑 Tùy Chỉnh Nhân Vật &amp; Giới Tính Giám Đốc</h3>
+          <div class="grid-3">
+            <div class="form-group">
+              <label>Tên hiển thị Giám Đốc</label>
+              <input name="name" value="${escapeHtml(me?.name || "")}" required />
+            </div>
+            <div class="form-group">
+              <label>Giới tính nhân vật</label>
+              <select name="gender">
+                <option value="female" ${myGender === "female" ? "selected" : ""}>👩🏻 Nữ</option>
+                <option value="male" ${myGender === "male" ? "selected" : ""}>👨🏻 Nam</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Mẫu nhân vật Chibi</label>
+              <select name="chibiType">
+                ${CHIBI_PRESETS.map((p) => `<option value="${p.id}" ${p.id === (me?.chibiType ?? 4) ? "selected" : ""}>${p.icon} ${p.label}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">💾 Lưu nhân vật Giám Đốc</button>
+        </form>
+
+        <form id="admin-appoint-director" class="card-box" style="border:1.5px solid #d0bfff;background:#f8f5ff;">
+          <h3>🎖️ Bổ Nhiệm Giám Đốc Mới</h3>
+          <div class="grid-3">
+            <div class="form-group">
+              <label>Chọn nhân sự bổ nhiệm</label>
+              <select name="targetEmpId" required>
+                ${candidates.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (${escapeHtml(e.code)} • ${e.role})</option>`).join("")}
+              </select>
+            </div>
+            <div class="form-group">
+              <label>Chức vụ của bạn sau khi chuyển giao</label>
+              <select name="oldAdminNextRole">
+                <option value="admin">Giữ đồng Giám đốc (admin)</option>
+                <option value="manager">Chuyển thành Trưởng phòng</option>
+                <option value="staff">Chuyển thành Nhân viên</option>
+              </select>
+            </div>
+            <div class="form-group" style="display:flex;align-items:flex-end;">
+              <button type="submit" class="btn btn-primary btn-sm" style="width:100%;">👑 Bổ nhiệm Giám Đốc</button>
+            </div>
+          </div>
+        </form>
+
         <form id="admin-add-emp" class="card-box">
           <h3>➕ Thêm Nhân Viên Mới</h3>
           <div class="grid-3">
@@ -539,6 +590,47 @@ export class UIController {
         this.adminTab = b.dataset.atab;
         this.renderAdminModal();
       });
+    });
+
+    const dirForm = this.modalBody.querySelector("#admin-director-profile");
+    dirForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        const me = s.employees.find((x) => x.id === this.app.currentUser?.id);
+        if (me) {
+          me.name = dirForm.name.value.trim() || me.name;
+          me.gender = dirForm.gender.value;
+          me.chibiType = Number(dirForm.chibiType.value);
+        }
+      });
+      soundManager.playActionSuccess();
+      showToast("Đã cập nhật nhân vật & giới tính Giám Đốc!", "success");
+      this.renderAdminModal();
+    });
+
+    const appointForm = this.modalBody.querySelector("#admin-appoint-director");
+    appointForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const targetId = appointForm.targetEmpId.value;
+      const oldNextRole = appointForm.oldAdminNextRole.value;
+      let appointedName = "";
+      await store.commit((s) => {
+        const target = s.employees.find((x) => x.id === targetId);
+        const me = s.employees.find((x) => x.id === this.app.currentUser?.id);
+        if (target) {
+          target.role = "admin";
+          target.deptId = "director";
+          const dirDesk = (s.officeLayout?.desks || []).find((d) => d.deptId === "director");
+          if (dirDesk) target.deskId = dirDesk.id;
+          appointedName = target.name;
+        }
+        if (me && oldNextRole !== "admin") {
+          me.role = oldNextRole;
+        }
+      });
+      soundManager.playActionSuccess();
+      showToast(`Đã bổ nhiệm ${appointedName} làm Giám Đốc mới!`, "success");
+      this.renderAdminModal();
     });
 
     const addEmpForm = this.modalBody.querySelector("#admin-add-emp");

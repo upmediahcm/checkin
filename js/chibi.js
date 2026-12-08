@@ -38,8 +38,9 @@ function createDizzyStarsRing() {
 /**
  * Builds a Japanese Nendoroid Anime Style Chibi Figure (1:2 head-to-body ratio)
  */
-export function createChibiMesh(chibiType = 0) {
+export function createChibiMesh(chibiType = 0, genderOverride = null) {
   const preset = CHIBI_PRESETS[chibiType % CHIBI_PRESETS.length];
+  const effectiveGender = genderOverride || preset.gender;
   const root = new THREE.Group();
 
   const contactShadow = createContactShadow(0.95, 0.95, 0.8);
@@ -59,7 +60,7 @@ export function createChibiMesh(chibiType = 0) {
     metalness: 0.06
   });
   const outfitMat = makeMat(preset.outfitColor, { roughness: 0.5 });
-  const pantsMat = makeMat(preset.gender === "female" && preset.hairStyle !== "long" ? 0x2d3436 : 0x34495e, { roughness: 0.6 });
+  const pantsMat = makeMat(effectiveGender === "female" && preset.hairStyle !== "long" ? 0x2d3436 : 0x34495e, { roughness: 0.6 });
   const shoeMat = makeMat(preset.hairStyle === "neat" ? 0x2d3436 : 0xffffff, { roughness: 0.3 });
   const chromeMat = makeMat(0xdfe6e9, { metalness: 0.85, roughness: 0.2 });
 
@@ -95,7 +96,7 @@ export function createChibiMesh(chibiType = 0) {
   bodyPivot.add(belt, buckle);
 
   // Pleated Skirt for Female Styles (except blazer)
-  if (preset.gender === "female" && preset.hairStyle !== "long") {
+  if (effectiveGender === "female" && preset.hairStyle !== "long") {
     const skirt = new THREE.Mesh(
       new THREE.CylinderGeometry(0.22, 0.31, 0.22, 16),
       makeMat(0x2d3436, { roughness: 0.6 })

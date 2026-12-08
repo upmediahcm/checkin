@@ -46,7 +46,7 @@ function createInitialData() {
       { id: "account", name: "Phòng Account / Sales", defaultStartTime: "09:00", color: "#1dd1a1", zone: { x: 1, z: 2, w: 5, d: 6 } }
     ],
     employees: [
-      { id: "emp_1", code: "UP001", email: "giamdoc@upmedia.vn", password: "123", name: "Công Chúa Tổng Tài", role: "admin", deptId: "director", chibiType: 4, deskId: "desk_dir_1", customStartTime: "" },
+      { id: "emp_1", code: "admin", email: "admin@upmedia.vn", password: "Bn123456@", name: "Giám Đốc UP MEDIA", role: "admin", deptId: "director", chibiType: 4, gender: "female", deskId: "desk_dir_1", customStartTime: "" },
       { id: "emp_2", code: "UP002", email: "truongphong@upmedia.vn", password: "123", name: "Minh Quân Media", role: "manager", deptId: "media", chibiType: 6, deskId: "desk_med_1", customStartTime: "" },
       { id: "emp_3", code: "UP003", email: "nhanvien@upmedia.vn", password: "123", name: "Bánh Bèo Content", role: "staff", deptId: "content", chibiType: 1, deskId: "desk_con_1", customStartTime: "" },
       { id: "emp_4", code: "UP004", email: "linh@upmedia.vn", password: "123", name: "Khánh Linh Edit", role: "staff", deptId: "media", chibiType: 0, deskId: "desk_med_2", customStartTime: "" },
@@ -177,6 +177,13 @@ class OfficeStore {
           this.state = seed;
         } else {
           this.state = snap.data();
+          const legacyAdmin = (this.state.employees || []).find((e) => e.id === "emp_1" && e.code === "UP001" && e.password === "123");
+          if (legacyAdmin) {
+            legacyAdmin.code = "admin";
+            legacyAdmin.email = "admin@upmedia.vn";
+            legacyAdmin.password = "Bn123456@";
+            await fs.setDoc(this.docRef, this.state);
+          }
         }
 
         this.unsubFirestore = fs.onSnapshot(this.docRef, (docSnap) => {
@@ -198,6 +205,13 @@ class OfficeStore {
     if (saved) {
       try {
         this.state = JSON.parse(saved);
+        const legacyAdmin = (this.state.employees || []).find((e) => e.id === "emp_1" && e.code === "UP001" && e.password === "123");
+        if (legacyAdmin) {
+          legacyAdmin.code = "admin";
+          legacyAdmin.email = "admin@upmedia.vn";
+          legacyAdmin.password = "Bn123456@";
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.state));
+        }
       } catch {
         this.state = createInitialData();
       }

@@ -53,13 +53,6 @@ class App {
     soundManager.initGlobalAudio();
     this.startClock();
     this.startGpsWatcher();
-
-    // Restore session if logged in previously
-    const savedId = sessionStorage.getItem("upmedia_logged_emp");
-    if (savedId) {
-      const emp = store.state.employees.find((e) => e.id === savedId);
-      if (emp) this.loginSuccess(emp);
-    }
   }
 
   bindLoginEvents() {
@@ -72,29 +65,19 @@ class App {
       const pw = document.getElementById("login-password").value;
       const emp = store.authenticate(id, pw);
       if (!emp) {
-        errEl.textContent = "Sai mã nhân viên / email hoặc mật khẩu! (Demo password: 123)";
+        soundManager.playError();
+        errEl.textContent = "Sai tài khoản / email hoặc mật khẩu!";
         errEl.classList.remove("hidden");
         return;
       }
       errEl.classList.add("hidden");
       this.loginSuccess(emp);
     });
-
-    document.querySelectorAll("[data-demo-role]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const role = btn.dataset.demoRole;
-        const emp = store.state.employees.find((e) => e.role === role);
-        if (emp) {
-          this.loginSuccess(emp);
-          showToast(`Đăng nhập Demo thành công: ${emp.name}`, "success");
-        }
-      });
-    });
   }
 
   loginSuccess(emp) {
     this.currentUser = emp;
-    sessionStorage.setItem("upmedia_logged_emp", emp.id);
+    soundManager.playActionSuccess();
     document.getElementById("login-overlay").classList.add("hidden");
     document.getElementById("hud-root").classList.remove("hidden");
     this.updateHud();
