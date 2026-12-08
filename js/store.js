@@ -37,7 +37,7 @@ function createInitialData() {
       radiusMeters: 50,
       simulatedGpsMeters: null,
       simulatedTimeStr: null,
-      portalUrl: "https://example.com"
+      portalUrl: "https://upmediahcm.github.io/portal/"
     },
     departments: [
       { id: "director", name: "Phòng Giám Đốc", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#feca57", zone: { x: -7, z: -5, w: 6, d: 5 } },
@@ -182,6 +182,12 @@ class OfficeStore {
             legacyAdmin.code = "admin";
             legacyAdmin.email = "admin@upmedia.vn";
             legacyAdmin.password = "Bn123456@";
+          }
+          if (!this.state.settings?.portalUrl || this.state.settings.portalUrl === "https://example.com") {
+            this.state.settings = this.state.settings || {};
+            this.state.settings.portalUrl = "https://upmediahcm.github.io/portal/";
+          }
+          if (legacyAdmin || this.state.settings?.portalUrl === "https://upmediahcm.github.io/portal/") {
             await fs.setDoc(this.docRef, this.state);
           }
         }
@@ -210,8 +216,12 @@ class OfficeStore {
           legacyAdmin.code = "admin";
           legacyAdmin.email = "admin@upmedia.vn";
           legacyAdmin.password = "Bn123456@";
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.state));
         }
+        if (!this.state.settings?.portalUrl || this.state.settings.portalUrl === "https://example.com") {
+          this.state.settings = this.state.settings || {};
+          this.state.settings.portalUrl = "https://upmediahcm.github.io/portal/";
+        }
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(this.state));
       } catch {
         this.state = createInitialData();
       }

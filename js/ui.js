@@ -216,10 +216,29 @@ export class UIController {
       </div>`;
   }
 
-  renderResourcesModal() {
+  renderResourcesModal(editingResourceId = null) {
     this.modalTitle.textContent = "📚 Phòng Tài Nguyên — UP MEDIA";
-    const portalUrl = store.state.settings.portalUrl || "https://example.com";
+    const isAdmin = this.app.currentUser?.role === "admin";
+    const portalUrl = store.state.settings.portalUrl || "https://upmediahcm.github.io/portal/";
     const categories = [...new Set(store.state.resources.map((r) => r.category))];
+
+    const adminAddHtml = isAdmin
+      ? `
+      <form id="res-add-form" class="card-box" style="border:1.5px solid #ffd43b;background:#fffdf2;">
+        <h3>➕ Giám Đốc: Thêm Link Tài Liệu Mới</h3>
+        <div class="grid-2">
+          <div class="form-group"><label>Tên tài liệu</label><input name="title" placeholder="VD: Quy trình Onboarding" required /></div>
+          <div class="form-group"><label>Phân loại</label>
+            <select name="category">
+              <option>Quy trình</option><option>Mẫu báo giá</option><option>Tài nguyên dựng</option><option>Kịch bản</option><option>Khác</option>
+            </select>
+          </div>
+          <div class="form-group"><label>Link URL</label><input name="url" type="url" placeholder="https://..." required /></div>
+          <div class="form-group"><label>Mô tả ngắn</label><input name="description" placeholder="Mô tả nội dung tài liệu..." /></div>
+        </div>
+        <button type="submit" class="btn btn-primary btn-sm">➕ Thêm link tài liệu</button>
+      </form>`
+      : "";
 
     const groupsHtml = categories
       .map((cat) => {
@@ -229,21 +248,55 @@ export class UIController {
             <h3>📂 ${escapeHtml(cat)}</h3>
             <div class="grid-2">
               ${items
-                .map(
-                  (r) => `
-                  <div style="background:#fff;padding:10px;border-radius:12px;border:1px solid #edf2f7;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">
-                    <div>
-                      <strong style="font-size:13px;">${escapeHtml(r.title)}</strong>
-                      <p style="font-size:12px;color:#636e72;margin-top:3px;">${escapeHtml(r.description)}</p>
-                    </div>
-                    <a class="btn btn-sm btn-primary" href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">Mở tài liệu ↗</a>
-                  </div>`
-                )
+                .map((r) => {
+                  if (isAdmin && editingResourceId === r.id) {
+                    return `
+                      <form class="res-edit-form" data-res-id="${r.id}" style="background:#fff;padding:12px;border-radius:12px;border:2px solid var(--primary);display:flex;flex-direction:column;gap:8px;">
+                        <strong style="font-size:13px;">✏️ Sửa tài liệu</strong>
+                        <input name="title" value="${escapeHtml(r.title)}" placeholder="Tên tài liệu" required style="padding:6px 8px;border:1px solid #dee2e6;border-radius:8px;font-size:12px;" />
+                        <select name="category" style="padding:6px 8px;border:1px solid #dee2e6;border-radius:8px;font-size:12px;">
+                          ${["Quy trình", "Mẫu báo giá", "Tài nguyên dựng", "Kịch bản", "Khác"]
+                            .map((c) => `<option ${c === r.category ? "selected" : ""}>${c}</option>`)
+                            .join("")}
+                        </select>
+                        <input name="url" type="url" value="${escapeHtml(r.url)}" placeholder="https://..." required style="padding:6px 8px;border:1px solid #dee2e6;border-radius:8px;font-size:12px;" />
+                        <input name="description" value="${escapeHtml(r.description || "")}" placeholder="Mô tả ngắn" style="padding:6px 8px;border:1px solid #dee2e6;border-radius:8px;font-size:12px;" />
+                        <div style="display:flex;gap:6px;">
+                          <button type="submit" class="btn btn-sm btn-success">💾 Lưu</button>
+                          <button type="button" class="btn btn-sm btn-secondary res-cancel-edit">Hủy</button>
+                        </div>
+                      </form>`;
+                  }
+                  return `
+                    <div style="background:#fff;padding:10px;border-radius:12px;border:1px solid #edf2f7;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">
+                      <div>
+                        <strong style="font-size:13px;">${escapeHtml(r.title)}</strong>
+                        <p style="font-size:12px;color:#636e72;margin-top:3px;">${escapeHtml(r.description)}</p>
+                      </div>
+                      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                        <a class="btn btn-sm btn-primary" href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">Mở tài liệu ↗</a>
+                        ${
+                          isAdmin
+                            ? `<button type="button" class="btn btn-sm btn-secondary res-btn-edit" data-res-id="${r.id}">✏️ Sửa</button>
+                               <button type="button" class="btn btn-sm btn-danger res-btn-del" data-res-id="${r.id}">🗑️ Xóa</button>`
+                            : ""
+                        }
+                      </div>
+                    </div>`;
+                })
                 .join("")}
             </div>
           </div>`;
       })
       .join("");
+
+    const portalAdminBar = isAdmin
+      ? `
+        <form id="res-portal-form" style="display:flex;gap:8px;padding:8px 12px;background:#f8f9fa;border-top:1px solid #edf2f7;align-items:center;">
+          <input name="portalUrl" type="url" value="${escapeHtml(portalUrl)}" placeholder="https://upmediahcm.github.io/portal/" required style="flex:1;padding:6px 10px;border:1px solid #dee2e6;border-radius:8px;font-size:12px;" />
+          <button type="submit" class="btn btn-sm btn-primary">💾 Đổi link Portal</button>
+        </form>`
+      : "";
 
     this.modalBody.innerHTML = `
       <div class="portal-frame-box">
@@ -252,8 +305,78 @@ export class UIController {
           <a class="btn btn-sm btn-secondary" href="${escapeHtml(portalUrl)}" target="_blank" rel="noopener noreferrer">Mở toàn màn hình ↗</a>
         </div>
         <iframe class="portal-iframe" src="${escapeHtml(portalUrl)}" title="UP MEDIA Web Portal"></iframe>
+        ${portalAdminBar}
       </div>
+      ${adminAddHtml}
       ${groupsHtml}`;
+
+    if (isAdmin) {
+      const addForm = document.getElementById("res-add-form");
+      addForm?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await store.commit((s) => {
+          s.resources.push({
+            id: `res_${Date.now()}`,
+            title: addForm.title.value.trim(),
+            category: addForm.category.value,
+            url: addForm.url.value.trim(),
+            description: addForm.description.value.trim()
+          });
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã thêm link tài liệu mới!", "success");
+        this.renderResourcesModal();
+      });
+
+      const portalForm = document.getElementById("res-portal-form");
+      portalForm?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await store.commit((s) => {
+          s.settings.portalUrl = portalForm.portalUrl.value.trim();
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã cập nhật link Web Portal!", "success");
+        this.renderResourcesModal();
+      });
+
+      this.modalBody.querySelectorAll(".res-btn-edit").forEach((btn) => {
+        btn.addEventListener("click", () => this.renderResourcesModal(btn.dataset.resId));
+      });
+
+      this.modalBody.querySelectorAll(".res-cancel-edit").forEach((btn) => {
+        btn.addEventListener("click", () => this.renderResourcesModal());
+      });
+
+      this.modalBody.querySelectorAll(".res-edit-form").forEach((form) => {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const resId = form.dataset.resId;
+          await store.commit((s) => {
+            const item = s.resources.find((x) => x.id === resId);
+            if (item) {
+              item.title = form.title.value.trim();
+              item.category = form.category.value;
+              item.url = form.url.value.trim();
+              item.description = form.description.value.trim();
+            }
+          });
+          soundManager.playActionSuccess();
+          showToast("Đã cập nhật link tài liệu!", "success");
+          this.renderResourcesModal();
+        });
+      });
+
+      this.modalBody.querySelectorAll(".res-btn-del").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await store.commit((s) => {
+            s.resources = s.resources.filter((x) => x.id !== btn.dataset.resId);
+          });
+          soundManager.playActionSuccess();
+          showToast("Đã xóa tài liệu!", "success");
+          this.renderResourcesModal();
+        });
+      });
+    }
   }
 
   renderMyTasksModal() {
