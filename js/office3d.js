@@ -946,16 +946,42 @@ export class Office3DScene {
       }
     }
 
-    const deptCounters = new Map();
+    const occupiedDeskIds = new Set();
+    const deptOverflowCount = new Map();
     state.employees.forEach((emp, idx) => {
       const status = store.getEmployeeStatus(emp);
-      const deptDesks = (layout.desks || []).filter((d) => d.deptId === emp.deptId);
-      const dIdx = deptCounters.get(emp.deptId) || 0;
-      deptCounters.set(emp.deptId, dIdx + 1);
-      const desk =
-        (layout.desks || []).find((d) => d.id === emp.deskId && d.deptId === emp.deptId) ||
-        deptDesks[dIdx % Math.max(1, deptDesks.length)] ||
-        (layout.desks || [])[0];
+      const allDesks = layout.desks || [];
+      const deptDesks = allDesks.filter((d) => d.deptId === emp.deptId);
+
+      // Never allow two employees to sit at the same desk!
+      let desk =
+        allDesks.find((d) => d.id === emp.deskId && d.deptId === emp.deptId && !occupiedDeskIds.has(d.id)) ||
+        deptDesks.find((d) => !occupiedDeskIds.has(d.id)) ||
+        allDesks.find((d) => !occupiedDeskIds.has(d.id));
+
+      if (!desk) {
+        const ovIdx = deptOverflowCount.get(emp.deptId) || 0;
+        deptOverflowCount.set(emp.deptId, ovIdx + 1);
+        const col = ovIdx % 3;
+        const row = Math.floor(ovIdx / 3);
+        const baseZones = {
+          director: { x: -7.5, z: -5.2 - extraDepth },
+          media: { x: -1.6, z: -5.4 - extraDepth },
+          content: { x: -8.4, z: 0.8 },
+          account: { x: -1.4, z: 0.8 }
+        };
+        const bz = baseZones[emp.deptId] || { x: -1.4, z: 0.8 };
+        desk = {
+          id: `overflow_desk_${emp.id}`,
+          deptId: emp.deptId,
+          gx: bz.x + col * 2.4,
+          gz: bz.z + row * 2.0,
+          rotY: 0,
+          isExtra: true
+        };
+        this.dynamicGroup.add(createProWorkstation(desk));
+      }
+      occupiedDeskIds.add(desk.id);
       const rotY = desk?.rotY || 0;
       const upAxis = new THREE.Vector3(0, 1, 0);
       const chairOffset = new THREE.Vector3(0, 0, 0.64).applyAxisAngle(upAxis, rotY);

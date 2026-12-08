@@ -37,6 +37,7 @@ export class UIController {
     this.activeModal = null;
     this.adminTab = "staff";
     this.managerTab = "team";
+    this.tasksTab = "mine";
 
     this.backdrop = document.getElementById("modal-backdrop");
     this.modalTitle = document.getElementById("modal-title");
@@ -256,48 +257,72 @@ export class UIController {
   }
 
   renderMyTasksModal() {
-    this.modalTitle.textContent = "✅ Công Việc Được Giao";
+    this.modalTitle.textContent = "✅ Bảng Công Việc — UP MEDIA";
     const user = this.app.currentUser;
-    const myTasks = store.state.tasks
-      .filter((t) => t.assignedTo === user.id)
-      .sort((a, b) => (a.status === "pending" ? -1 : 1) - (b.status === "pending" ? -1 : 1));
+    const tabs = `
+      <div class="tabs-nav">
+        <button class="tab-btn ${this.tasksTab === "mine" ? "active" : ""}" data-ttab="mine">👤 Công việc của tôi</button>
+        <button class="tab-btn ${this.tasksTab === "all" ? "active" : ""}" data-ttab="all">👥 Công việc tất cả nhân viên</button>
+      </div>`;
 
-    if (myTasks.length === 0) {
-      this.modalBody.innerHTML = `<div class="card-box"><p>🎉 Tuyệt vời! Bạn chưa có task nào được giao.</p></div>`;
-      return;
+    const allTasks = [...store.state.tasks].sort(
+      (a, b) => (a.status === "pending" ? -1 : 1) - (b.status === "pending" ? -1 : 1)
+    );
+    const list = this.tasksTab === "mine" ? allTasks.filter((t) => t.assignedTo === user.id) : allTasks;
+
+    let contentHtml = "";
+    if (list.length === 0) {
+      contentHtml = `<div class="card-box"><p>${
+        this.tasksTab === "mine" ? "🎉 Tuyệt vời! Bạn chưa có task nào được giao." : "Chưa có công việc nào trong hệ thống."
+      }</p></div>`;
+    } else {
+      contentHtml = list
+        .map((t) => {
+          const assigner = store.state.employees.find((e) => e.id === t.assignedBy);
+          const assignee = store.state.employees.find((e) => e.id === t.assignedTo);
+          const dept = store.state.departments.find((d) => d.id === assignee?.deptId);
+          const isDone = t.status === "done";
+          const isMine = t.assignedTo === user.id;
+          return `
+            <div class="card-box">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <strong style="font-size:15px;">${escapeHtml(t.title)}</strong>
+                <span class="pill ${isDone ? "pill-green" : "pill-orange"}">${isDone ? "✅ Đã hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+              </div>
+              <p style="font-size:13px;margin-bottom:8px;">${escapeHtml(t.description)}</p>
+              <div style="font-size:12px;color:#636e72;margin-bottom:10px;">
+                ${this.tasksTab === "all" ? `Thực hiện: <strong>${escapeHtml(assignee?.name || "Không rõ")}</strong> (${escapeHtml(dept?.name || "-")}) • ` : ""}
+                Giao bởi: <strong>${escapeHtml(assigner?.name || "Quản lý")}</strong> • Hạn chót: <strong>${t.deadline ? new Date(t.deadline).toLocaleString("vi-VN") : "-"}</strong>
+              </div>
+              ${
+                isDone
+                  ? `<div style="background:#e6fcf5;padding:8px 12px;border-radius:10px;font-size:12px;">
+                      <strong>Báo cáo:</strong> ${escapeHtml(t.reportNote || "Đã xong")}
+                      ${t.reportLink ? ` • <a href="${escapeHtml(t.reportLink)}" target="_blank">Link sản phẩm ↗</a>` : ""}
+                     </div>`
+                  : isMine
+                  ? `<form class="task-report-form" data-task-id="${t.id}">
+                      <div class="grid-2" style="margin-bottom:8px;">
+                        <input type="text" name="note" placeholder="Ghi chú hoàn thành..." required />
+                        <input type="url" name="link" placeholder="Link sản phẩm bàn giao (nếu có)" />
+                      </div>
+                      <button type="submit" class="btn btn-sm btn-success">📤 Báo cáo hoàn thành</button>
+                     </form>`
+                  : `<span class="pill pill-gray">⏳ Đang thực hiện</span>`
+              }
+            </div>`;
+        })
+        .join("");
     }
 
-    this.modalBody.innerHTML = myTasks
-      .map((t) => {
-        const assigner = store.state.employees.find((e) => e.id === t.assignedBy);
-        const isDone = t.status === "done";
-        return `
-          <div class="card-box">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
-              <strong style="font-size:15px;">${escapeHtml(t.title)}</strong>
-              <span class="pill ${isDone ? "pill-green" : "pill-orange"}">${isDone ? "✅ Đã hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
-            </div>
-            <p style="font-size:13px;margin-bottom:8px;">${escapeHtml(t.description)}</p>
-            <div style="font-size:12px;color:#636e72;margin-bottom:10px;">
-              Giao bởi: <strong>${escapeHtml(assigner?.name || "Quản lý")}</strong> • Hạn chót: <strong>${t.deadline ? new Date(t.deadline).toLocaleString("vi-VN") : "-"}</strong>
-            </div>
-            ${
-              isDone
-                ? `<div style="background:#e6fcf5;padding:8px 12px;border-radius:10px;font-size:12px;">
-                    <strong>Báo cáo:</strong> ${escapeHtml(t.reportNote || "Đã xong")}
-                    ${t.reportLink ? ` • <a href="${escapeHtml(t.reportLink)}" target="_blank">Link sản phẩm ↗</a>` : ""}
-                   </div>`
-                : `<form class="task-report-form" data-task-id="${t.id}">
-                    <div class="grid-2" style="margin-bottom:8px;">
-                      <input type="text" name="note" placeholder="Ghi chú hoàn thành..." required />
-                      <input type="url" name="link" placeholder="Link sản phẩm bàn giao (nếu có)" />
-                    </div>
-                    <button type="submit" class="btn btn-sm btn-success">📤 Báo cáo hoàn thành</button>
-                   </form>`
-            }
-          </div>`;
-      })
-      .join("");
+    this.modalBody.innerHTML = tabs + contentHtml;
+
+    this.modalBody.querySelectorAll("[data-ttab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.tasksTab = btn.dataset.ttab;
+        this.renderMyTasksModal();
+      });
+    });
 
     this.modalBody.querySelectorAll(".task-report-form").forEach((form) => {
       form.addEventListener("submit", async (e) => {
@@ -512,8 +537,20 @@ export class UIController {
             <div class="form-group"><label>Tạo hình Chibi (10 kiểu)</label>
               <select name="chibiType">${CHIBI_PRESETS.map((p) => `<option value="${p.id}">${p.icon} ${p.label}</option>`).join("")}</select>
             </div>
-            <div class="form-group"><label>Bàn làm việc</label>
-              <select name="deskId">${(s.officeLayout.desks || []).map((d) => `<option value="${d.id}">${d.id} (${d.deptId})</option>`).join("")}</select>
+            <div class="form-group"><label>Bàn làm việc (ưu tiên bàn trống)</label>
+              <select name="deskId">${(() => {
+                const occ = new Set(s.employees.map((e) => e.deskId));
+                const desks = s.officeLayout.desks || [];
+                const firstFree = desks.find((d) => !occ.has(d.id))?.id || "";
+                return desks
+                  .map(
+                    (d) =>
+                      `<option value="${d.id}" ${d.id === firstFree ? "selected" : ""}>${d.id} (${d.deptId})${
+                        occ.has(d.id) ? " — Đã có người" : " — Trống"
+                      }</option>`
+                  )
+                  .join("");
+              })()}</select>
             </div>
             <div class="form-group"><label>Giờ làm riêng (Từ)</label>
               <select name="customStartTime">${this.buildTimeSelectOptions("", true, "Theo phòng ban")}</select>
@@ -733,6 +770,15 @@ export class UIController {
     addEmpForm?.addEventListener("submit", async (e) => {
       e.preventDefault();
       await store.commit((s) => {
+        const occupied = new Set(s.employees.map((x) => x.deskId));
+        const desks = s.officeLayout?.desks || [];
+        let chosenDeskId = addEmpForm.deskId.value;
+        if (occupied.has(chosenDeskId)) {
+          const freeInDept = desks.find((d) => d.deptId === addEmpForm.deptId.value && !occupied.has(d.id));
+          const anyFree = desks.find((d) => !occupied.has(d.id));
+          if (freeInDept) chosenDeskId = freeInDept.id;
+          else if (anyFree) chosenDeskId = anyFree.id;
+        }
         s.employees.push({
           id: `emp_${Date.now()}`,
           code: addEmpForm.code.value.trim(),
@@ -742,7 +788,7 @@ export class UIController {
           deptId: addEmpForm.deptId.value,
           role: addEmpForm.role.value,
           chibiType: Number(addEmpForm.chibiType.value),
-          deskId: addEmpForm.deskId.value,
+          deskId: chosenDeskId,
           customStartTime: addEmpForm.customStartTime.value,
           customEndTime: addEmpForm.customEndTime.value
         });
@@ -757,7 +803,10 @@ export class UIController {
           const emp = s.employees.find((x) => x.id === sel.dataset.empId);
           if (emp) {
             emp.deptId = sel.value;
-            const matchingDesk = (s.officeLayout?.desks || []).find((d) => d.deptId === sel.value);
+            const occupied = new Set(s.employees.filter((x) => x.id !== emp.id).map((x) => x.deskId));
+            const matchingDesk =
+              (s.officeLayout?.desks || []).find((d) => d.deptId === sel.value && !occupied.has(d.id)) ||
+              (s.officeLayout?.desks || []).find((d) => d.deptId === sel.value);
             if (matchingDesk) emp.deskId = matchingDesk.id;
           }
         });
