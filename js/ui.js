@@ -468,8 +468,17 @@ export class UIController {
                 const dept = s.departments.find((d) => d.id === e.deptId);
                 const preset = CHIBI_PRESETS[e.chibiType % 10];
                 return `<tr>
-                  <td><strong>${escapeHtml(e.name)}</strong><br><small>${escapeHtml(e.code)} • ${escapeHtml(e.email)}</small></td>
-                  <td>${escapeHtml(dept?.name || "-")}<br><small>${e.role}</small></td>
+                  <td><strong>${escapeHtml(e.name)}</strong><br><small>${escapeHtml(e.code)} • ${e.isOnline === false ? "⚫ Offline" : "🟢 Online"}</small></td>
+                  <td>
+                    <select class="emp-dept-select" data-emp-id="${e.id}" style="padding:4px 6px;border-radius:8px;border:1px solid #dfe6e9;margin-bottom:4px;width:100%;">
+                      ${s.departments.map((d) => `<option value="${d.id}" ${d.id === e.deptId ? "selected" : ""}>${escapeHtml(d.name)}</option>`).join("")}
+                    </select>
+                    <select class="emp-role-select" data-emp-id="${e.id}" style="padding:4px 6px;border-radius:8px;border:1px solid #dfe6e9;width:100%;">
+                      <option value="staff" ${e.role === "staff" ? "selected" : ""}>🎀 Nhân viên</option>
+                      <option value="manager" ${e.role === "manager" ? "selected" : ""}>🌟 Trưởng phòng</option>
+                      <option value="admin" ${e.role === "admin" ? "selected" : ""}>👑 Giám đốc</option>
+                    </select>
+                  </td>
                   <td><input type="text" class="emp-time-input" data-emp-id="${e.id}" value="${escapeHtml(e.customStartTime || "")}" placeholder="${dept?.defaultStartTime || "08:30"}" style="width:76px;padding:4px 6px;border-radius:8px;border:1px solid #dfe6e9;" /></td>
                   <td>${preset.icon} ${preset.label}</td>
                   <td>${e.id !== this.app.currentUser.id ? `<button class="btn btn-sm btn-danger btn-del-emp" data-id="${e.id}">🗑️</button>` : "—"}</td>
@@ -652,6 +661,34 @@ export class UIController {
       });
       showToast("Đã thêm nhân viên mới!", "success");
       this.renderAdminModal();
+    });
+
+    this.modalBody.querySelectorAll(".emp-dept-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        await store.commit((s) => {
+          const emp = s.employees.find((x) => x.id === sel.dataset.empId);
+          if (emp) {
+            emp.deptId = sel.value;
+            const matchingDesk = (s.officeLayout?.desks || []).find((d) => d.deptId === sel.value);
+            if (matchingDesk) emp.deskId = matchingDesk.id;
+          }
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã đổi phòng ban & vị trí bàn làm việc của nhân viên!", "success");
+        this.renderAdminModal();
+      });
+    });
+
+    this.modalBody.querySelectorAll(".emp-role-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        await store.commit((s) => {
+          const emp = s.employees.find((x) => x.id === sel.dataset.empId);
+          if (emp) emp.role = sel.value;
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã cập nhật chức vụ nhân viên!", "success");
+        this.renderAdminModal();
+      });
     });
 
     this.modalBody.querySelectorAll(".emp-time-input").forEach((inp) => {

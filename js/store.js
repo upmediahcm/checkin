@@ -299,18 +299,54 @@ class OfficeStore {
    * - "absent": not checked in and past startTime + 60 mins
    */
   getEmployeeStatus(emp, nowDate = this.getCurrentNow()) {
+    if (emp.isOnline === false) {
+      return "offline";
+    }
+
+    const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
+    // Auto check-out at 16:00 (4:00 PM)
+    if (nowMins >= 16 * 60) {
+      return "checked_out";
+    }
+
     const att = this.getTodayAttendance(emp.id);
-    if (att) return att.status;
+    if (att) {
+      if (att.checkedOut) return "checked_out";
+      return att.status;
+    }
 
     const startStr = this.getEmployeeStartTime(emp);
     const [sh, sm] = startStr.split(":").map(Number);
     const startMins = sh * 60 + sm;
-    const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
 
     if (nowMins > startMins + 60) {
       return "absent";
     }
     return "commuting";
+  }
+
+  setEmployeePresence(empId, isOnline) {
+    return this.commit((s) => {
+      const emp = s.employees.find((e) => e.id === empId);
+      if (emp) {
+        emp.isOnline = isOnline;
+        if (!isOnline) emp.lastLogoutAt = Date.now();
+      }
+    });
+  }
+
+  autoCheckOutAt4PM() {
+    const today = getTodayDateStr();
+    const hasPending = (this.state?.attendance || []).some((a) => a.date === today && !a.checkedOut);
+    if (!hasPending) return Promise.resolve();
+    return this.commit((s) => {
+      s.attendance.forEach((a) => {
+        if (a.date === today && !a.checkedOut) {
+          a.checkedOut = true;
+          a.checkOutTime = "16:00:00";
+        }
+      });
+    });
   }
 
   authenticate(identifier, password) {

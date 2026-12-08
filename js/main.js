@@ -75,16 +75,18 @@ class App {
     });
   }
 
-  loginSuccess(emp) {
+  async loginSuccess(emp) {
     this.currentUser = emp;
     soundManager.playActionSuccess();
     document.getElementById("login-overlay").classList.add("hidden");
     document.getElementById("hud-root").classList.remove("hidden");
+    await store.setEmployeePresence(emp.id, true);
     this.updateHud();
     this.refreshGps();
   }
 
-  logout() {
+  async logout() {
+    const loggedOutId = this.currentUser?.id;
     this.currentUser = null;
     sessionStorage.removeItem("upmedia_logged_emp");
     this.scene3d.setBuildMode(false);
@@ -92,6 +94,9 @@ class App {
     document.getElementById("hud-root").classList.add("hidden");
     document.getElementById("login-overlay").classList.remove("hidden");
     this.ui.closeModal();
+    if (loggedOutId) {
+      await store.setEmployeePresence(loggedOutId, false);
+    }
   }
 
   bindHudEvents() {
@@ -255,6 +260,7 @@ class App {
     document.getElementById("btn-manager-panel").classList.toggle("hidden", u.role !== "manager" && u.role !== "admin");
     document.getElementById("btn-admin-panel").classList.toggle("hidden", u.role !== "admin");
     document.getElementById("btn-build-mode").classList.toggle("hidden", u.role !== "admin");
+    document.getElementById("admin-sim-row")?.classList.toggle("hidden", u.role !== "admin");
 
     const pendingCount = store.state.tasks.filter((t) => t.assignedTo === u.id && t.status === "pending").length;
     const badge = document.getElementById("badge-pending-tasks");
@@ -279,6 +285,9 @@ class App {
       const target = btn.dataset.simTime === "real" ? null : btn.dataset.simTime;
       btn.classList.toggle("btn-hud-admin", target === (sim || null));
     });
+    if (now.getHours() >= 16) {
+      store.autoCheckOutAt4PM();
+    }
   }
 
   startClock() {

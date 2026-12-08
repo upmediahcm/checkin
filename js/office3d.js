@@ -956,9 +956,16 @@ export class Office3DScene {
         (layout.desks || []).find((d) => d.id === emp.deskId && d.deptId === emp.deptId) ||
         deptDesks[dIdx % Math.max(1, deptDesks.length)] ||
         (layout.desks || [])[0];
+      const rotY = desk?.rotY || 0;
+      const upAxis = new THREE.Vector3(0, 1, 0);
+      const chairOffset = new THREE.Vector3(0, 0, 0.64).applyAxisAngle(upAxis, rotY);
+      const monitorOffset = new THREE.Vector3(0, 0, -0.25).applyAxisAngle(upAxis, rotY);
       const deskPos = desk
-        ? new THREE.Vector3(desk.gx, 0.14, desk.gz + 0.64)
+        ? new THREE.Vector3(desk.gx + chairOffset.x, 0.14, desk.gz + chairOffset.z)
         : new THREE.Vector3(-4 + (idx % 4) * 2, 0.14, 0);
+      const deskLookTarget = desk
+        ? new THREE.Vector3(desk.gx + monitorOffset.x, 0.14, desk.gz + monitorOffset.z)
+        : new THREE.Vector3(deskPos.x, 0.14, deskPos.z - 1);
 
       let actor = this.chibiActors.get(emp.id);
       const effectiveGender = emp.gender || CHIBI_PRESETS[emp.chibiType % CHIBI_PRESETS.length]?.gender;
@@ -991,6 +998,7 @@ export class Office3DScene {
           roadOffset: (idx * 3.7) % 18 - 9,
           roadDir: idx % 2 === 0 ? 1 : -1,
           deskPos,
+          deskLookTarget,
           deskRotY: desk?.rotY || 0,
           hasCoffeeOnDesk: status === "early"
         };
@@ -998,13 +1006,18 @@ export class Office3DScene {
       }
 
       actor.deskPos = deskPos;
+      actor.deskLookTarget = deskLookTarget;
       actor.deskRotY = desk?.rotY || 0;
       actor.nameEl.className = `chibi-nameplate status-${status}`;
 
       // Show pending task + deadline directly under employee name
       const pendingTask = (state.tasks || []).find((t) => t.assignedTo === emp.id && t.status === "pending");
       let taskHtml = "";
-      if (pendingTask) {
+      if (status === "offline") {
+        taskHtml = `<div class="nameplate-task">⚫ OFFLINE (ĐÃ ĐĂNG XUẤT)</div>`;
+      } else if (status === "checked_out") {
+        taskHtml = `<div class="nameplate-task">🏠 ĐÃ TAN LÀM (16:00)</div>`;
+      } else if (pendingTask) {
         const dl = pendingTask.deadline
           ? new Date(pendingTask.deadline).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) +
             " " +
@@ -1267,6 +1280,11 @@ export class Office3DScene {
           rightArm.rotation.x = 0;
           bubbleEl.classList.add("hidden");
         }
+      } else if (animState === "offline" || animState === "checked_out") {
+        bike.visible = false;
+        mesh.visible = false; // Left the office!
+        mesh.position.set(0, 0.14, 10.6);
+        bubbleEl.classList.add("hidden");
       } else if (animState === "absent") {
         bike.visible = false;
         mesh.visible = true;
@@ -1369,7 +1387,11 @@ export class Office3DScene {
         bodyPivot.rotation.set(0, 0, 0);
         bodyPivot.position.y = Math.sin(elapsed * 4 + actor.roadOffset) * 0.03;
         mesh.position.copy(deskPos);
-        mesh.rotation.y = deskRotY + Math.PI;
+        if (actor.deskLookTarget) {
+          mesh.lookAt(actor.deskLookTarget.x, mesh.position.y, actor.deskLookTarget.z);
+        } else {
+          mesh.rotation.y = deskRotY + Math.PI;
+        }
         leftArm.rotation.x = -0.65 + Math.sin(elapsed * 11) * 0.14;
         rightArm.rotation.x = -0.65 - Math.sin(elapsed * 11) * 0.14;
         bubbleEl.classList.add("hidden");
