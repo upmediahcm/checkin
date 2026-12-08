@@ -1,0 +1,434 @@
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js";
+import { Office3DScene } from "./office3d.js";
+import { UIController, showToast } from "./ui.js";
+import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
+import { soundManager } from "./soundManager.js";
+
+class App {
+  constructor() {
+    this.currentUser = null;
+    this.currentGpsDistance = null;
+    this.lastRealCoords = null;
+    this.buildTool = "floor";
+    this.scene3d = null;
+    this.ui = null;
+    this.hudAutoHideTimer = null;
+  }
+
+  async start() {
+    await store.init();
+
+    const modeBadge = document.getElementById("storage-mode-badge");
+    modeBadge.textContent =
+      store.mode === "firebase"
+        ? "🔥 Đang kết nối Firebase Firestore Realtime"
+        : "💾 Đang chạy chế độ LocalStorage (Điền firebase-config.js để bật Realtime Cloud)";
+
+    this.scene3d = new Office3DScene(
+      document.getElementById("canvas-container"),
+      document.getElementById("labels-container"),
+      document.getElementById("scene-tooltip"),
+      {
+        onInteract: (type) => {
+          if (this.currentUser) this.ui.openModal(type);
+        },
+        onBuildClick: (gx, gz) => this.handleBuildClick(gx, gz)
+      }
+    );
+
+    this.ui = new UIController(this);
+
+    store.subscribe((state) => {
+      this.scene3d.syncWithState(state);
+      if (this.currentUser) {
+        const refreshed = state.employees.find((e) => e.id === this.currentUser.id);
+        if (refreshed) this.currentUser = refreshed;
+        this.updateHud();
+        this.ui.renderActiveModal();
+      }
+    });
+
+    this.bindLoginEvents();
+    this.bindHudEvents();
+    soundManager.initGlobalAudio();
+    this.startClock();
+    this.startGpsWatcher();
+
+    // Restore session if logged in previously
+    const savedId = sessionStorage.getItem("upmedia_logged_emp");
+    if (savedId) {
+      const emp = store.state.employees.find((e) => e.id === savedId);
+      if (emp) this.loginSuccess(emp);
+    }
+  }
+
+  bindLoginEvents() {
+    const form = document.getElementById("login-form");
+    const errEl = document.getElementById("login-error");
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const id = document.getElementById("login-identifier").value;
+      const pw = document.getElementById("login-password").value;
+      const emp = store.authenticate(id, pw);
+      if (!emp) {
+        errEl.textContent = "Sai mã nhân viên / email hoặc mật khẩu! (Demo password: 123)";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      errEl.classList.add("hidden");
+      this.loginSuccess(emp);
+    });
+
+    document.querySelectorAll("[data-demo-role]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const role = btn.dataset.demoRole;
+        const emp = store.state.employees.find((e) => e.role === role);
+        if (emp) {
+          this.loginSuccess(emp);
+          showToast(`Đăng nhập Demo thành công: ${emp.name}`, "success");
+        }
+      });
+    });
+  }
+
+  loginSuccess(emp) {
+    this.currentUser = emp;
+    sessionStorage.setItem("upmedia_logged_emp", emp.id);
+    document.getElementById("login-overlay").classList.add("hidden");
+    document.getElementById("hud-root").classList.remove("hidden");
+    this.updateHud();
+    this.refreshGps();
+  }
+
+  logout() {
+    this.currentUser = null;
+    sessionStorage.removeItem("upmedia_logged_emp");
+    this.scene3d.setBuildMode(false);
+    document.getElementById("build-mode-bar").classList.add("hidden");
+    document.getElementById("hud-root").classList.add("hidden");
+    document.getElementById("login-overlay").classList.remove("hidden");
+    this.ui.closeModal();
+  }
+
+  bindHudEvents() {
+    const hudRoot = document.getElementById("hud-root");
+    const toggleBtn = document.getElementById("btn-hud-toggle");
+    const arrowIcon = toggleBtn?.querySelector(".arrow-icon");
+
+    const setHudCollapsed = (collapsed) => {
+      if (!hudRoot) return;
+      hudRoot.classList.toggle("hud-collapsed", collapsed);
+      if (arrowIcon) arrowIcon.textContent = collapsed ? "▼" : "▲";
+      clearTimeout(this.hudAutoHideTimer);
+      if (!collapsed) {
+        this.hudAutoHideTimer = setTimeout(() => {
+          setHudCollapsed(true);
+        }, 10000);
+      }
+    };
+
+    const resetAutoHide = () => {
+      if (!hudRoot || hudRoot.classList.contains("hud-collapsed")) return;
+      clearTimeout(this.hudAutoHideTimer);
+      this.hudAutoHideTimer = setTimeout(() => {
+        setHudCollapsed(true);
+      }, 10000);
+    };
+
+    toggleBtn?.addEventListener("click", () => {
+      const isCollapsed = hudRoot.classList.contains("hud-collapsed");
+      setHudCollapsed(!isCollapsed);
+    });
+
+    document.querySelectorAll(".hud-top-left, .hud-top-right, .hud-bottom-left").forEach((panel) => {
+      ["pointerdown", "click", "keydown", "input"].forEach((evt) => {
+        panel.addEventListener(evt, resetAutoHide, { passive: true });
+      });
+    });
+
+    document.getElementById("btn-logout").addEventListener("click", () => this.logout());
+
+    document.querySelectorAll("[data-open-modal]").forEach((btn) => {
+      btn.addEventListener("click", () => this.ui.openModal(btn.dataset.openModal));
+    });
+
+    document.getElementById("btn-checkin").addEventListener("click", () => this.handleCheckIn());
+
+    document.querySelectorAll(".btn-time-sim").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const val = btn.dataset.simTime === "real" ? null : btn.dataset.simTime;
+        await store.commit((s) => {
+          s.settings.simulatedTimeStr = val;
+        });
+        showToast(val ? `Đang giả lập đồng hồ: ${val}` : "Đã chuyển về giờ hệ thống thật", "success");
+        this.updateClockDisplay();
+      });
+    });
+
+    document.getElementById("btn-test-50-staff")?.addEventListener("click", async () => {
+      await store.spawn50EmployeesDemo();
+      soundManager.playActionSuccess();
+      showToast("Đã đưa 50 nhân viên vào làm việc đồng loạt buổi sáng (08:55)!", "success");
+      this.updateClockDisplay();
+    });
+
+    document.getElementById("btn-toggle-bgm")?.addEventListener("click", (e) => {
+      const on = soundManager.toggleBgm();
+      e.currentTarget.textContent = on ? "🎵 Nhạc: Bật" : "🔇 Nhạc: Tắt";
+    });
+
+    document.getElementById("btn-toggle-sfx")?.addEventListener("click", (e) => {
+      const on = soundManager.toggleSfx();
+      e.currentTarget.textContent = on ? "🔊 SFX: Bật" : "🔕 SFX: Tắt";
+    });
+
+    // Build mode controls
+    const buildBar = document.getElementById("build-mode-bar");
+    document.getElementById("btn-build-mode").addEventListener("click", () => {
+      const next = !this.scene3d.buildMode;
+      this.scene3d.setBuildMode(next);
+      buildBar.classList.toggle("hidden", !next);
+      this.populateBuildDeptSelect();
+    });
+
+    document.getElementById("btn-exit-build").addEventListener("click", () => {
+      this.scene3d.setBuildMode(false);
+      buildBar.classList.add("hidden");
+    });
+
+    document.querySelectorAll(".build-tool").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".build-tool").forEach((x) => x.classList.remove("active"));
+        btn.classList.add("active");
+        this.buildTool = btn.dataset.buildTool;
+      });
+    });
+
+    document.getElementById("btn-add-dept-quick").addEventListener("click", async () => {
+      const name = prompt("Nhập tên phòng ban mới:");
+      if (!name || !name.trim()) return;
+      await store.commit((s) => {
+        s.departments.push({
+          id: `dept_${Date.now()}`,
+          name: name.trim(),
+          defaultStartTime: "09:00",
+          color: "#a29bfe"
+        });
+      });
+      this.populateBuildDeptSelect();
+      showToast(`Đã thêm phòng ban: ${name.trim()}`, "success");
+    });
+  }
+
+  populateBuildDeptSelect() {
+    const sel = document.getElementById("build-dept-select");
+    sel.innerHTML = store.state.departments
+      .map((d) => `<option value="${d.id}">${d.name}</option>`)
+      .join("");
+  }
+
+  async handleBuildClick(gx, gz) {
+    const deptId = document.getElementById("build-dept-select").value || "media";
+    await store.commit((s) => {
+      const layout = s.officeLayout;
+      if (this.buildTool === "floor") {
+        const exists = layout.extraFloors.some((f) => f.gx === gx && f.gz === gz);
+        if (!exists) layout.extraFloors.push({ gx, gz });
+      } else if (this.buildTool === "wall") {
+        layout.extraWalls.push({ gx, gz, deptId });
+      } else if (this.buildTool === "desk") {
+        layout.desks.push({
+          id: `desk_${Date.now()}`,
+          deptId,
+          gx,
+          gz,
+          rotY: 0,
+          isExtra: true
+        });
+      } else if (this.buildTool === "erase") {
+        layout.extraFloors = layout.extraFloors.filter((f) => !(f.gx === gx && f.gz === gz));
+        layout.extraWalls = layout.extraWalls.filter((w) => !(w.gx === gx && w.gz === gz));
+        layout.desks = layout.desks.filter((d) => !(d.isExtra && Math.abs(d.gx - gx) < 0.5 && Math.abs(d.gz - gz) < 0.5));
+      }
+    });
+    showToast("Đã cập nhật mặt bằng văn phòng 3D!", "success");
+    soundManager.playActionSuccess();
+  }
+
+  updateHud() {
+    const u = this.currentUser;
+    if (!u) return;
+    const preset = CHIBI_PRESETS[u.chibiType % CHIBI_PRESETS.length];
+    const dept = store.state.departments.find((d) => d.id === u.deptId);
+    const startTime = store.getEmployeeStartTime(u);
+
+    document.getElementById("hud-user-avatar").textContent = preset.icon;
+    document.getElementById("hud-user-name").textContent = u.name;
+    document.getElementById("hud-user-role").textContent =
+      u.role === "admin" ? "Giám đốc" : u.role === "manager" ? "Trưởng phòng" : "Nhân viên";
+    document.getElementById("hud-user-dept").textContent = `${dept?.name || "UP MEDIA"} • Giờ chuẩn: ${startTime}`;
+
+    document.getElementById("btn-manager-panel").classList.toggle("hidden", u.role !== "manager" && u.role !== "admin");
+    document.getElementById("btn-admin-panel").classList.toggle("hidden", u.role !== "admin");
+    document.getElementById("btn-build-mode").classList.toggle("hidden", u.role !== "admin");
+
+    const pendingCount = store.state.tasks.filter((t) => t.assignedTo === u.id && t.status === "pending").length;
+    const badge = document.getElementById("badge-pending-tasks");
+    badge.textContent = pendingCount;
+    badge.classList.toggle("hidden", pendingCount === 0);
+
+    this.updateCheckInButton();
+  }
+
+  updateClockDisplay() {
+    const now = store.getCurrentNow();
+    const sim = store.state?.settings?.simulatedTimeStr;
+    document.getElementById("hud-clock-time").textContent = sim
+      ? `${sim}:00 (Test)`
+      : now.toLocaleTimeString("vi-VN", { hour12: false });
+    document.getElementById("hud-clock-date").textContent = now.toLocaleDateString("vi-VN", {
+      weekday: "long",
+      day: "2-digit",
+      month: "2-digit"
+    });
+    document.querySelectorAll(".btn-time-sim").forEach((btn) => {
+      const target = btn.dataset.simTime === "real" ? null : btn.dataset.simTime;
+      btn.classList.toggle("btn-hud-admin", target === (sim || null));
+    });
+  }
+
+  startClock() {
+    this.updateClockDisplay();
+    setInterval(() => this.updateClockDisplay(), 1000);
+  }
+
+  startGpsWatcher() {
+    watchBrowserLocation(
+      (coords) => {
+        this.lastRealCoords = coords;
+        this.refreshGps();
+      },
+      () => {
+        this.refreshGps();
+      }
+    );
+    this.refreshGps();
+  }
+
+  async refreshGps() {
+    const settings = store.state.settings;
+    const pill = document.getElementById("hud-gps-pill");
+    const text = document.getElementById("hud-gps-text");
+
+    if (settings.simulatedGpsMeters !== null && settings.simulatedGpsMeters !== undefined) {
+      this.currentGpsDistance = settings.simulatedGpsMeters;
+    } else {
+      if (!this.lastRealCoords) {
+        try {
+          this.lastRealCoords = await getBrowserLocation();
+        } catch {
+          this.lastRealCoords = null;
+        }
+      }
+      if (this.lastRealCoords) {
+        this.currentGpsDistance = haversineDistanceMeters(
+          this.lastRealCoords.lat,
+          this.lastRealCoords.lng,
+          settings.companyLat,
+          settings.companyLng
+        );
+      } else {
+        this.currentGpsDistance = null;
+      }
+    }
+
+    const radius = settings.radiusMeters || 50;
+    if (this.currentGpsDistance === null) {
+      pill.className = "gps-pill gps-far";
+      text.textContent = "Chưa có GPS (Admin có thể bật Giả lập GPS)";
+    } else if (this.currentGpsDistance <= radius) {
+      pill.className = "gps-pill gps-ok";
+      text.textContent = `Bạn đang cách UP MEDIA ${this.currentGpsDistance}m - Hợp lệ`;
+    } else {
+      pill.className = "gps-pill gps-far";
+      text.textContent = `Bạn đang cách UP MEDIA ${this.currentGpsDistance}m (> ${radius}m)`;
+    }
+
+    this.updateCheckInButton();
+  }
+
+  updateCheckInButton() {
+    if (!this.currentUser) return;
+    const btn = document.getElementById("btn-checkin");
+    const todayAtt = store.getTodayAttendance(this.currentUser.id);
+    const radius = store.state.settings.radiusMeters || 50;
+
+    if (todayAtt) {
+      btn.disabled = true;
+      btn.classList.add("checked-in");
+      btn.textContent =
+        todayAtt.status === "early"
+          ? "🌟 Gương mẫu đi sớm ☕"
+          : todayAtt.status === "late"
+          ? `🐢 Đã chấm công (Trễ ${todayAtt.lateMinutes}p)`
+          : "✅ Đã chấm công";
+      return;
+    }
+
+    btn.classList.remove("checked-in");
+    btn.textContent = "📍 Chấm Công";
+    btn.disabled = this.currentGpsDistance === null || this.currentGpsDistance > radius;
+  }
+
+  async handleCheckIn() {
+    if (!this.currentUser) return;
+    const radius = store.state.settings.radiusMeters || 50;
+    if (this.currentGpsDistance === null || this.currentGpsDistance > radius) {
+      soundManager.playError();
+      showToast(`Bạn cần ở trong bán kính <= ${radius}m quanh UP MEDIA để chấm công!`, "warn");
+      return;
+    }
+
+    const now = store.getCurrentNow();
+    const startStr = store.getEmployeeStartTime(this.currentUser);
+    const [sh, sm] = startStr.split(":").map(Number);
+    const startMins = sh * 60 + sm;
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+    const lateMinutes = Math.max(0, nowMins - startMins);
+    const earlyMinutes = Math.max(0, startMins - nowMins);
+    const status = lateMinutes > 0 ? "late" : earlyMinutes >= 15 ? "early" : "ontime";
+    const today = getTodayDateStr();
+    const timeStr = store.state.settings.simulatedTimeStr
+      ? `${store.state.settings.simulatedTimeStr}:00`
+      : now.toLocaleTimeString("vi-VN", { hour12: false });
+
+    await store.commit((s) => {
+      s.attendance.push({
+        id: `${today}_${this.currentUser.id}`,
+        empId: this.currentUser.id,
+        date: today,
+        checkInTime: timeStr,
+        timestamp: Date.now(),
+        status,
+        lateMinutes,
+        earlyMinutes,
+        distanceMeters: this.currentGpsDistance
+      });
+    });
+
+    this.scene3d.triggerCheckInAnimation(this.currentUser.id, status);
+    soundManager.playCheckIn(status);
+
+    if (status === "early") {
+      showToast(`🌟 Gương mẫu đi sớm ${earlyMinutes} phút! Ghé làm ly cà phê sữa đá rồi vào bàn nhé ☕`, "success");
+    } else if (status === "late") {
+      showToast(`Ôi không! Bạn đi trễ ${lateMinutes} phút — Công chúa vấp té ngay cổng rồi! 💫`, "warn");
+    } else {
+      showToast("Chấm công đúng giờ! Công chúa tung tăng vào bàn làm việc! ✨", "success");
+    }
+  }
+}
+
+const app = new App();
+app.start();

@@ -1,0 +1,729 @@
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js";
+import { getBrowserLocation } from "./gps.js";
+import { soundManager } from "./soundManager.js";
+
+export function showToast(message, type = "info") {
+  const container = document.getElementById("toast-container");
+  const el = document.createElement("div");
+  el.className = `toast toast-${type}`;
+  el.textContent = message;
+  container.appendChild(el);
+  setTimeout(() => el.remove(), 3400);
+}
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function formatDeadlineCountdown(isoStr) {
+  if (!isoStr) return "Không có hạn";
+  const diff = new Date(isoStr).getTime() - Date.now();
+  if (diff <= 0) return "⏰ Đã quá hạn!";
+  const mins = Math.floor(diff / 60000);
+  const hours = Math.floor(mins / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `⏳ Còn ${days} ngày ${hours % 24} giờ`;
+  if (hours > 0) return `⏳ Còn ${hours} giờ ${mins % 60} phút`;
+  return `🔥 Còn ${mins} phút`;
+}
+
+export class UIController {
+  constructor(app) {
+    this.app = app;
+    this.activeModal = null;
+    this.adminTab = "staff";
+    this.managerTab = "team";
+
+    this.backdrop = document.getElementById("modal-backdrop");
+    this.modalTitle = document.getElementById("modal-title");
+    this.modalBody = document.getElementById("modal-body");
+
+    document.getElementById("modal-close").addEventListener("click", () => this.closeModal());
+    this.backdrop.addEventListener("click", (e) => {
+      if (e.target === this.backdrop) this.closeModal();
+    });
+  }
+
+  openModal(type) {
+    this.activeModal = type;
+    this.backdrop.classList.remove("hidden");
+    soundManager.playOpenModal();
+    this.renderActiveModal();
+  }
+
+  closeModal() {
+    if (this.activeModal) soundManager.playCloseModal();
+    this.activeModal = null;
+    this.backdrop.classList.add("hidden");
+  }
+
+  renderActiveModal() {
+    if (!this.activeModal || !this.app.currentUser) return;
+    switch (this.activeModal) {
+      case "notices":
+        this.renderNoticesModal();
+        break;
+      case "attendance":
+        this.renderAttendanceModal();
+        break;
+      case "resources":
+        this.renderResourcesModal();
+        break;
+      case "tasks":
+        this.renderMyTasksModal();
+        break;
+      case "manager":
+        this.renderManagerModal();
+        break;
+      case "admin":
+        this.renderAdminModal();
+        break;
+    }
+  }
+
+  renderNoticesModal() {
+    this.modalTitle.textContent = "📢 Bảng Thông Cáo Chung — UP MEDIA";
+    const notices = [...store.state.notices].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt);
+    if (notices.length === 0) {
+      this.modalBody.innerHTML = `<p>Chưa có thông báo nào.</p>`;
+      return;
+    }
+    this.modalBody.innerHTML = notices
+      .map(
+        (n) => `
+        <div class="card-box">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+            <strong style="font-size:15px;">${n.pinned ? "📌 " : ""}${escapeHtml(n.title)}</strong>
+            <span class="pill pill-pink">${new Date(n.createdAt).toLocaleDateString("vi-VN")}</span>
+          </div>
+          <p style="font-size:13px;line-height:1.5;margin-bottom:6px;">${escapeHtml(n.content)}</p>
+          <small style="color:#636e72;font-weight:700;">Đăng bởi: ${escapeHtml(n.authorName)}</small>
+        </div>`
+      )
+      .join("");
+  }
+
+  renderAttendanceModal() {
+    this.modalTitle.textContent = `🏆 Bảng Vàng Chấm Công Hôm Nay (${getTodayDateStr()})`;
+    const rows = store.state.employees
+      .map((emp) => {
+        const dept = store.state.departments.find((d) => d.id === emp.deptId);
+        const preset = CHIBI_PRESETS[emp.chibiType % CHIBI_PRESETS.length];
+        const startTime = store.getEmployeeStartTime(emp);
+        const att = store.getTodayAttendance(emp.id);
+        const status = store.getEmployeeStatus(emp);
+
+        let badge = `<span class="pill pill-gray">Chưa chấm công</span>`;
+        if (att?.status === "early") {
+          badge = `<span class="pill pill-blue">🌟 Gương mẫu đi sớm ☕</span>`;
+        } else if (att?.status === "ontime") {
+          badge = `<span class="pill pill-green">✅ Đúng giờ</span>`;
+        } else if (att?.status === "late") {
+          badge = `<span class="pill pill-orange">🐢 Đi trễ ${att.lateMinutes} phút</span>`;
+        } else if (status === "absent") {
+          badge = `<span class="pill pill-gray">💤 Vắng / Chưa đến</span>`;
+        }
+
+        return `
+          <tr>
+            <td><strong>${preset.icon} ${escapeHtml(emp.name)}</strong><br><small style="color:#636e72">${escapeHtml(emp.code)}</small></td>
+            <td>${escapeHtml(dept?.name || "-")}</td>
+            <td><strong>${startTime}</strong></td>
+            <td>${att ? `<strong>${att.checkInTime}</strong> (${att.distanceMeters}m)` : "—"}</td>
+            <td>${badge}</td>
+          </tr>`;
+      })
+      .join("");
+
+    this.modalBody.innerHTML = `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Nhân viên</th>
+              <th>Phòng ban</th>
+              <th>Giờ quy định</th>
+              <th>Check-in thực tế</th>
+              <th>Trạng thái</th>
+            </tr>
+          </thead>
+          <tbody>${rows}</tbody>
+        </table>
+      </div>`;
+  }
+
+  renderResourcesModal() {
+    this.modalTitle.textContent = "📚 Phòng Tài Nguyên — UP MEDIA";
+    const portalUrl = store.state.settings.portalUrl || "https://example.com";
+    const categories = [...new Set(store.state.resources.map((r) => r.category))];
+
+    const groupsHtml = categories
+      .map((cat) => {
+        const items = store.state.resources.filter((r) => r.category === cat);
+        return `
+          <div class="card-box">
+            <h3>📂 ${escapeHtml(cat)}</h3>
+            <div class="grid-2">
+              ${items
+                .map(
+                  (r) => `
+                  <div style="background:#fff;padding:10px;border-radius:12px;border:1px solid #edf2f7;display:flex;flex-direction:column;justify-content:space-between;gap:6px;">
+                    <div>
+                      <strong style="font-size:13px;">${escapeHtml(r.title)}</strong>
+                      <p style="font-size:12px;color:#636e72;margin-top:3px;">${escapeHtml(r.description)}</p>
+                    </div>
+                    <a class="btn btn-sm btn-primary" href="${escapeHtml(r.url)}" target="_blank" rel="noopener noreferrer">Mở tài liệu ↗</a>
+                  </div>`
+                )
+                .join("")}
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    this.modalBody.innerHTML = `
+      <div class="portal-frame-box">
+        <div class="portal-bar">
+          <span>🌐 UP MEDIA Web Portal (${escapeHtml(portalUrl)})</span>
+          <a class="btn btn-sm btn-secondary" href="${escapeHtml(portalUrl)}" target="_blank" rel="noopener noreferrer">Mở toàn màn hình ↗</a>
+        </div>
+        <iframe class="portal-iframe" src="${escapeHtml(portalUrl)}" title="UP MEDIA Web Portal"></iframe>
+      </div>
+      ${groupsHtml}`;
+  }
+
+  renderMyTasksModal() {
+    this.modalTitle.textContent = "✅ Công Việc Được Giao";
+    const user = this.app.currentUser;
+    const myTasks = store.state.tasks
+      .filter((t) => t.assignedTo === user.id)
+      .sort((a, b) => (a.status === "pending" ? -1 : 1) - (b.status === "pending" ? -1 : 1));
+
+    if (myTasks.length === 0) {
+      this.modalBody.innerHTML = `<div class="card-box"><p>🎉 Tuyệt vời! Bạn chưa có task nào được giao.</p></div>`;
+      return;
+    }
+
+    this.modalBody.innerHTML = myTasks
+      .map((t) => {
+        const assigner = store.state.employees.find((e) => e.id === t.assignedBy);
+        const isDone = t.status === "done";
+        return `
+          <div class="card-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+              <strong style="font-size:15px;">${escapeHtml(t.title)}</strong>
+              <span class="pill ${isDone ? "pill-green" : "pill-orange"}">${isDone ? "✅ Đã hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+            </div>
+            <p style="font-size:13px;margin-bottom:8px;">${escapeHtml(t.description)}</p>
+            <div style="font-size:12px;color:#636e72;margin-bottom:10px;">
+              Giao bởi: <strong>${escapeHtml(assigner?.name || "Quản lý")}</strong> • Hạn chót: <strong>${t.deadline ? new Date(t.deadline).toLocaleString("vi-VN") : "-"}</strong>
+            </div>
+            ${
+              isDone
+                ? `<div style="background:#e6fcf5;padding:8px 12px;border-radius:10px;font-size:12px;">
+                    <strong>Báo cáo:</strong> ${escapeHtml(t.reportNote || "Đã xong")}
+                    ${t.reportLink ? ` • <a href="${escapeHtml(t.reportLink)}" target="_blank">Link sản phẩm ↗</a>` : ""}
+                   </div>`
+                : `<form class="task-report-form" data-task-id="${t.id}">
+                    <div class="grid-2" style="margin-bottom:8px;">
+                      <input type="text" name="note" placeholder="Ghi chú hoàn thành..." required />
+                      <input type="url" name="link" placeholder="Link sản phẩm bàn giao (nếu có)" />
+                    </div>
+                    <button type="submit" class="btn btn-sm btn-success">📤 Báo cáo hoàn thành</button>
+                   </form>`
+            }
+          </div>`;
+      })
+      .join("");
+
+    this.modalBody.querySelectorAll(".task-report-form").forEach((form) => {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const taskId = form.dataset.taskId;
+        const note = form.note.value.trim();
+        const link = form.link.value.trim();
+        await store.commit((s) => {
+          const target = s.tasks.find((x) => x.id === taskId);
+          if (target) {
+            target.status = "done";
+            target.reportNote = note;
+            target.reportLink = link;
+            target.completedAt = Date.now();
+          }
+        });
+        showToast("Đã gửi báo cáo hoàn thành công việc!", "success");
+        this.renderMyTasksModal();
+      });
+    });
+  }
+
+  renderManagerModal() {
+    const user = this.app.currentUser;
+    const dept = store.state.departments.find((d) => d.id === user.deptId);
+    this.modalTitle.textContent = `🌟 Quản Lý Phòng Ban — ${dept?.name || ""}`;
+
+    const team = store.state.employees.filter((e) => e.deptId === user.deptId);
+    const deptTasks = store.state.tasks.filter((t) => t.deptId === user.deptId);
+
+    const tabs = `
+      <div class="tabs-nav">
+        <button class="tab-btn ${this.managerTab === "team" ? "active" : ""}" data-mtab="team">👥 Nhân viên phòng (${team.length})</button>
+        <button class="tab-btn ${this.managerTab === "assign" ? "active" : ""}" data-mtab="assign">📝 Giao việc (Task)</button>
+        <button class="tab-btn ${this.managerTab === "progress" ? "active" : ""}" data-mtab="progress">📊 Tiến độ công việc (${deptTasks.length})</button>
+      </div>`;
+
+    let body = "";
+    if (this.managerTab === "team") {
+      body = `
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Nhân viên</th><th>Chức vụ</th><th>Giờ chuẩn</th><th>Trạng thái hôm nay</th></tr></thead>
+          <tbody>
+            ${team
+              .map((e) => {
+                const st = store.getEmployeeStatus(e);
+                return `<tr>
+                  <td><strong>${CHIBI_PRESETS[e.chibiType % 10].icon} ${escapeHtml(e.name)}</strong></td>
+                  <td>${e.role === "manager" ? "Trưởng phòng" : "Nhân viên"}</td>
+                  <td>${store.getEmployeeStartTime(e)}</td>
+                  <td><span class="pill ${st === "ontime" ? "pill-green" : st === "late" ? "pill-orange" : "pill-gray"}">${st}</span></td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table></div>`;
+    } else if (this.managerTab === "assign") {
+      body = `
+        <form id="manager-assign-form" class="card-box">
+          <h3>Giao việc mới cho nhân viên phòng</h3>
+          <div class="form-group">
+            <label>Giao cho nhân viên</label>
+            <select name="assignedTo" required>
+              ${team.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (${e.code})</option>`).join("")}
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Tiêu đề công việc</label>
+            <input type="text" name="title" placeholder="VD: Dựng video recap sự kiện..." required />
+          </div>
+          <div class="form-group">
+            <label>Nội dung chi tiết</label>
+            <textarea name="description" rows="3" required></textarea>
+          </div>
+          <div class="form-group">
+            <label>Deadline</label>
+            <input type="datetime-local" name="deadline" required />
+          </div>
+          <button type="submit" class="btn btn-primary">🚀 Giao việc ngay</button>
+        </form>`;
+    } else {
+      body = deptTasks
+        .map((t) => {
+          const emp = store.state.employees.find((e) => e.id === t.assignedTo);
+          return `<div class="card-box">
+            <div style="display:flex;justify-content:space-between;">
+              <strong>${escapeHtml(t.title)}</strong>
+              <span class="pill ${t.status === "done" ? "pill-green" : "pill-orange"}">${t.status === "done" ? "Hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+            </div>
+            <p style="font-size:12px;margin:6px 0;">Người nhận: <strong>${escapeHtml(emp?.name || "-")}</strong></p>
+            ${t.reportNote ? `<p style="font-size:12px;color:#099268;">Ghi chú: ${escapeHtml(t.reportNote)}</p>` : ""}
+          </div>`;
+        })
+        .join("") || `<p>Chưa có task nào trong phòng.</p>`;
+    }
+
+    this.modalBody.innerHTML = tabs + body;
+    this.modalBody.querySelectorAll("[data-mtab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.managerTab = btn.dataset.mtab;
+        this.renderManagerModal();
+      });
+    });
+
+    const form = this.modalBody.querySelector("#manager-assign-form");
+    if (form) {
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await store.commit((s) => {
+          s.tasks.unshift({
+            id: `task_${Date.now()}`,
+            title: form.title.value.trim(),
+            description: form.description.value.trim(),
+            assignedTo: form.assignedTo.value,
+            assignedBy: user.id,
+            deptId: user.deptId,
+            deadline: form.deadline.value,
+            status: "pending",
+            reportNote: "",
+            reportLink: "",
+            createdAt: Date.now(),
+            completedAt: null
+          });
+        });
+        showToast("Đã giao việc thành công!", "success");
+        this.managerTab = "progress";
+        this.renderManagerModal();
+      });
+    }
+  }
+
+  renderAdminModal() {
+    this.modalTitle.textContent = "⚙️ Bảng Quản Trị Giám Đốc — UP MEDIA";
+    const tabs = `
+      <div class="tabs-nav">
+        <button class="tab-btn ${this.adminTab === "staff" ? "active" : ""}" data-atab="staff">👥 Nhân sự &amp; Chibi</button>
+        <button class="tab-btn ${this.adminTab === "depts" ? "active" : ""}" data-atab="depts">🏢 Phòng ban &amp; Giờ</button>
+        <button class="tab-btn ${this.adminTab === "gps" ? "active" : ""}" data-atab="gps">📍 GPS Công ty</button>
+        <button class="tab-btn ${this.adminTab === "tasks" ? "active" : ""}" data-atab="tasks">📝 Giao việc</button>
+        <button class="tab-btn ${this.adminTab === "content" ? "active" : ""}" data-atab="content">📢 Thông cáo &amp; Tài nguyên</button>
+      </div>`;
+
+    let body = "";
+    const s = store.state;
+
+    if (this.adminTab === "staff") {
+      body = `
+        <form id="admin-add-emp" class="card-box">
+          <h3>➕ Thêm Nhân Viên Mới</h3>
+          <div class="grid-3">
+            <div class="form-group"><label>Mã NV</label><input name="code" placeholder="UP009" required /></div>
+            <div class="form-group"><label>Họ tên</label><input name="name" placeholder="Tên nhân viên" required /></div>
+            <div class="form-group"><label>Email</label><input name="email" type="email" placeholder="ten@upmedia.vn" required /></div>
+            <div class="form-group"><label>Mật khẩu</label><input name="password" value="123" required /></div>
+            <div class="form-group"><label>Phòng ban</label>
+              <select name="deptId">${s.departments.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Chức vụ</label>
+              <select name="role"><option value="staff">Nhân viên</option><option value="manager">Trưởng phòng</option><option value="admin">Giám đốc</option></select>
+            </div>
+            <div class="form-group"><label>Tạo hình Chibi (10 kiểu)</label>
+              <select name="chibiType">${CHIBI_PRESETS.map((p) => `<option value="${p.id}">${p.icon} ${p.label}</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Bàn làm việc</label>
+              <select name="deskId">${(s.officeLayout.desks || []).map((d) => `<option value="${d.id}">${d.id} (${d.deptId})</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Giờ riêng (tùy chọn)</label><input name="customStartTime" placeholder="VD: 09:00" /></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Lưu nhân viên mới</button>
+        </form>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>NV</th><th>Phòng / Chức vụ</th><th>Giờ chuẩn</th><th>Chibi</th><th>Xóa</th></tr></thead>
+          <tbody>
+            ${s.employees
+              .map((e) => {
+                const dept = s.departments.find((d) => d.id === e.deptId);
+                const preset = CHIBI_PRESETS[e.chibiType % 10];
+                return `<tr>
+                  <td><strong>${escapeHtml(e.name)}</strong><br><small>${escapeHtml(e.code)} • ${escapeHtml(e.email)}</small></td>
+                  <td>${escapeHtml(dept?.name || "-")}<br><small>${e.role}</small></td>
+                  <td><input type="text" class="emp-time-input" data-emp-id="${e.id}" value="${escapeHtml(e.customStartTime || "")}" placeholder="${dept?.defaultStartTime || "08:30"}" style="width:76px;padding:4px 6px;border-radius:8px;border:1px solid #dfe6e9;" /></td>
+                  <td>${preset.icon} ${preset.label}</td>
+                  <td>${e.id !== this.app.currentUser.id ? `<button class="btn btn-sm btn-danger btn-del-emp" data-id="${e.id}">🗑️</button>` : "—"}</td>
+                </tr>`;
+              })
+              .join("")}
+          </tbody>
+        </table></div>`;
+    } else if (this.adminTab === "depts") {
+      body = `
+        <form id="admin-add-dept" class="card-box">
+          <h3>➕ Thêm Phòng Ban Mới</h3>
+          <div class="grid-3">
+            <div class="form-group"><label>Tên phòng ban</label><input name="name" placeholder="VD: Phòng Thiết Kế" required /></div>
+            <div class="form-group"><label>Giờ vào làm chuẩn</label><input name="defaultStartTime" type="time" value="09:00" required /></div>
+            <div class="form-group"><label>Màu sắc</label><input name="color" type="color" value="#74b9ff" /></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Thêm phòng ban</button>
+        </form>
+        <div class="table-wrap"><table class="data-table">
+          <thead><tr><th>Phòng ban</th><th>Giờ vào làm chuẩn</th><th>Xóa</th></tr></thead>
+          <tbody>
+            ${s.departments
+              .map(
+                (d) => `<tr>
+                <td><strong>${escapeHtml(d.name)}</strong></td>
+                <td><input type="time" class="dept-time-input" data-dept-id="${d.id}" value="${d.defaultStartTime}" style="padding:4px 8px;border-radius:8px;border:1px solid #dfe6e9;" /></td>
+                <td><button class="btn btn-sm btn-danger btn-del-dept" data-id="${d.id}">🗑️</button></td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table></div>`;
+    } else if (this.adminTab === "gps") {
+      const sim = s.settings.simulatedGpsMeters;
+      body = `
+        <form id="admin-gps-form" class="card-box">
+          <h3>📍 Tọa độ Trụ Sở UP MEDIA</h3>
+          <div class="grid-3">
+            <div class="form-group"><label>Latitude (Vĩ độ)</label><input name="lat" type="number" step="any" value="${s.settings.companyLat}" required /></div>
+            <div class="form-group"><label>Longitude (Kinh độ)</label><input name="lng" type="number" step="any" value="${s.settings.companyLng}" required /></div>
+            <div class="form-group"><label>Bán kính hợp lệ (m)</label><input name="radius" type="number" value="${s.settings.radiusMeters}" required /></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="submit" class="btn btn-primary btn-sm">💾 Lưu tọa độ</button>
+            <button type="button" id="btn-use-current-gps" class="btn btn-secondary btn-sm">📡 Lấy vị trí hiện tại làm tọa độ công ty</button>
+          </div>
+        </form>
+        <div class="card-box">
+          <h3>🧪 Chế độ Giả lập GPS cho Admin (Test chấm công từ xa)</h3>
+          <p style="font-size:12px;color:#636e72;margin-bottom:10px;">Hiện tại: <strong>${sim === null ? "GPS Thật từ trình duyệt" : `Giả lập cách công ty ${sim}m`}</strong></p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="btn btn-sm ${sim === 10 ? "btn-primary" : "btn-secondary"} btn-sim-gps" data-sim="10">✅ Giả lập 10m (Hợp lệ)</button>
+            <button class="btn btn-sm ${sim === 200 ? "btn-primary" : "btn-secondary"} btn-sim-gps" data-sim="200">🚫 Giả lập 200m (Ngoài vùng)</button>
+            <button class="btn btn-sm ${sim === null ? "btn-primary" : "btn-secondary"} btn-sim-gps" data-sim="real">📡 Dùng GPS Thật</button>
+          </div>
+        </div>`;
+    } else if (this.adminTab === "tasks") {
+      body = `
+        <form id="admin-task-form" class="card-box">
+          <h3>📝 Giao Việc Cho Nhân Viên / Trưởng Phòng</h3>
+          <div class="grid-2">
+            <div class="form-group"><label>Người nhận</label>
+              <select name="assignedTo">${s.employees.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (${e.role})</option>`).join("")}</select>
+            </div>
+            <div class="form-group"><label>Deadline</label><input type="datetime-local" name="deadline" required /></div>
+          </div>
+          <div class="form-group"><label>Tiêu đề</label><input name="title" required /></div>
+          <div class="form-group"><label>Mô tả chi tiết</label><textarea name="description" rows="2" required></textarea></div>
+          <button type="submit" class="btn btn-primary btn-sm">🚀 Giao việc</button>
+        </form>
+        ${s.tasks
+          .map((t) => {
+            const emp = s.employees.find((e) => e.id === t.assignedTo);
+            return `<div class="card-box">
+              <strong>${escapeHtml(t.title)}</strong> → ${escapeHtml(emp?.name || "-")}
+              <span class="pill ${t.status === "done" ? "pill-green" : "pill-orange"}" style="margin-left:8px;">${t.status === "done" ? "Hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+            </div>`;
+          })
+          .join("")}`;
+    } else {
+      body = `
+        <form id="admin-notice-form" class="card-box">
+          <h3>📢 Đăng Thông Cáo Mới</h3>
+          <div class="form-group"><label>Tiêu đề</label><input name="title" required /></div>
+          <div class="form-group"><label>Nội dung</label><textarea name="content" rows="2" required></textarea></div>
+          <button type="submit" class="btn btn-primary btn-sm">Đăng thông cáo</button>
+        </form>
+        <form id="admin-portal-form" class="card-box">
+          <h3>🌐 Link UP MEDIA Web Portal</h3>
+          <div style="display:flex;gap:8px;">
+            <input name="portalUrl" type="url" value="${escapeHtml(s.settings.portalUrl)}" required style="flex:1;padding:8px 10px;border-radius:10px;border:1px solid #dfe6e9;" />
+            <button type="submit" class="btn btn-primary btn-sm">Cập nhật</button>
+          </div>
+        </form>
+        <form id="admin-resource-form" class="card-box">
+          <h3>📚 Thêm Tài Liệu Phòng Tài Nguyên</h3>
+          <div class="grid-2">
+            <div class="form-group"><label>Tên tài liệu</label><input name="title" required /></div>
+            <div class="form-group"><label>Phân loại</label>
+              <select name="category"><option>Quy trình</option><option>Mẫu báo giá</option><option>Tài nguyên dựng</option><option>Kịch bản</option><option>Khác</option></select>
+            </div>
+            <div class="form-group"><label>Link URL</label><input name="url" type="url" required /></div>
+            <div class="form-group"><label>Mô tả ngắn</label><input name="description" /></div>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">+ Thêm tài liệu</button>
+        </form>
+        <button id="btn-reset-demo" class="btn btn-danger btn-sm">🔄 Khôi phục dữ liệu Demo mặc định</button>`;
+    }
+
+    this.modalBody.innerHTML = tabs + body;
+    this.bindAdminEvents();
+  }
+
+  bindAdminEvents() {
+    this.modalBody.querySelectorAll("[data-atab]").forEach((b) => {
+      b.addEventListener("click", () => {
+        this.adminTab = b.dataset.atab;
+        this.renderAdminModal();
+      });
+    });
+
+    const addEmpForm = this.modalBody.querySelector("#admin-add-emp");
+    addEmpForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        s.employees.push({
+          id: `emp_${Date.now()}`,
+          code: addEmpForm.code.value.trim(),
+          name: addEmpForm.name.value.trim(),
+          email: addEmpForm.email.value.trim(),
+          password: addEmpForm.password.value,
+          deptId: addEmpForm.deptId.value,
+          role: addEmpForm.role.value,
+          chibiType: Number(addEmpForm.chibiType.value),
+          deskId: addEmpForm.deskId.value,
+          customStartTime: addEmpForm.customStartTime.value.trim()
+        });
+      });
+      showToast("Đã thêm nhân viên mới!", "success");
+      this.renderAdminModal();
+    });
+
+    this.modalBody.querySelectorAll(".emp-time-input").forEach((inp) => {
+      inp.addEventListener("change", async () => {
+        await store.commit((s) => {
+          const emp = s.employees.find((x) => x.id === inp.dataset.empId);
+          if (emp) emp.customStartTime = inp.value.trim();
+        });
+        showToast("Đã cập nhật giờ riêng của nhân viên!", "success");
+      });
+    });
+
+    this.modalBody.querySelectorAll(".btn-del-emp").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await store.commit((s) => {
+          s.employees = s.employees.filter((x) => x.id !== btn.dataset.id);
+        });
+        this.renderAdminModal();
+      });
+    });
+
+    const addDeptForm = this.modalBody.querySelector("#admin-add-dept");
+    addDeptForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        s.departments.push({
+          id: `dept_${Date.now()}`,
+          name: addDeptForm.name.value.trim(),
+          defaultStartTime: addDeptForm.defaultStartTime.value,
+          color: addDeptForm.color.value
+        });
+      });
+      showToast("Đã thêm phòng ban!", "success");
+      this.renderAdminModal();
+    });
+
+    this.modalBody.querySelectorAll(".dept-time-input").forEach((inp) => {
+      inp.addEventListener("change", async () => {
+        await store.commit((s) => {
+          const d = s.departments.find((x) => x.id === inp.dataset.deptId);
+          if (d) d.defaultStartTime = inp.value;
+        });
+        showToast("Đã cập nhật giờ chấm công phòng ban!", "success");
+      });
+    });
+
+    this.modalBody.querySelectorAll(".btn-del-dept").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await store.commit((s) => {
+          s.departments = s.departments.filter((x) => x.id !== btn.dataset.id);
+        });
+        this.renderAdminModal();
+      });
+    });
+
+    const gpsForm = this.modalBody.querySelector("#admin-gps-form");
+    gpsForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        s.settings.companyLat = Number(gpsForm.lat.value);
+        s.settings.companyLng = Number(gpsForm.lng.value);
+        s.settings.radiusMeters = Number(gpsForm.radius.value) || 50;
+      });
+      showToast("Đã lưu tọa độ GPS công ty!", "success");
+      this.app.refreshGps();
+    });
+
+    this.modalBody.querySelector("#btn-use-current-gps")?.addEventListener("click", async () => {
+      try {
+        const pos = await getBrowserLocation();
+        await store.commit((s) => {
+          s.settings.companyLat = pos.lat;
+          s.settings.companyLng = pos.lng;
+        });
+        showToast(`Đã đặt trụ sở tại (${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)})`, "success");
+        this.renderAdminModal();
+        this.app.refreshGps();
+      } catch {
+        showToast("Không thể lấy vị trí hiện tại từ trình duyệt.", "warn");
+      }
+    });
+
+    this.modalBody.querySelectorAll(".btn-sim-gps").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const val = btn.dataset.sim === "real" ? null : Number(btn.dataset.sim);
+        await store.commit((s) => {
+          s.settings.simulatedGpsMeters = val;
+        });
+        showToast(val === null ? "Đã bật GPS thật" : `Đang giả lập GPS ${val}m`, "success");
+        this.renderAdminModal();
+        this.app.refreshGps();
+      });
+    });
+
+    const taskForm = this.modalBody.querySelector("#admin-task-form");
+    taskForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const targetEmp = store.state.employees.find((x) => x.id === taskForm.assignedTo.value);
+      await store.commit((s) => {
+        s.tasks.unshift({
+          id: `task_${Date.now()}`,
+          title: taskForm.title.value.trim(),
+          description: taskForm.description.value.trim(),
+          assignedTo: taskForm.assignedTo.value,
+          assignedBy: this.app.currentUser.id,
+          deptId: targetEmp?.deptId || "media",
+          deadline: taskForm.deadline.value,
+          status: "pending",
+          reportNote: "",
+          reportLink: "",
+          createdAt: Date.now(),
+          completedAt: null
+        });
+      });
+      showToast("Đã giao việc!", "success");
+      this.renderAdminModal();
+    });
+
+    const noticeForm = this.modalBody.querySelector("#admin-notice-form");
+    noticeForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        s.notices.unshift({
+          id: `notice_${Date.now()}`,
+          title: noticeForm.title.value.trim(),
+          content: noticeForm.content.value.trim(),
+          authorName: this.app.currentUser.name,
+          createdAt: Date.now(),
+          pinned: false
+        });
+      });
+      showToast("Đã đăng thông cáo mới!", "success");
+      this.renderAdminModal();
+    });
+
+    const portalForm = this.modalBody.querySelector("#admin-portal-form");
+    portalForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        s.settings.portalUrl = portalForm.portalUrl.value.trim();
+      });
+      showToast("Đã cập nhật link Web Portal!", "success");
+    });
+
+    const resForm = this.modalBody.querySelector("#admin-resource-form");
+    resForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await store.commit((s) => {
+        s.resources.push({
+          id: `res_${Date.now()}`,
+          title: resForm.title.value.trim(),
+          category: resForm.category.value,
+          url: resForm.url.value.trim(),
+          description: resForm.description.value.trim()
+        });
+      });
+      showToast("Đã thêm tài liệu vào Phòng Tài Nguyên!", "success");
+      this.renderAdminModal();
+    });
+
+    this.modalBody.querySelector("#btn-reset-demo")?.addEventListener("click", async () => {
+      await store.resetDemoData();
+      showToast("Đã khôi phục dữ liệu Demo!", "success");
+      this.renderAdminModal();
+    });
+  }
+}
