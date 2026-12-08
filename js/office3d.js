@@ -1014,9 +1014,9 @@ export class Office3DScene {
       const pendingTask = (state.tasks || []).find((t) => t.assignedTo === emp.id && t.status === "pending");
       let taskHtml = "";
       if (status === "offline") {
-        taskHtml = `<div class="nameplate-task">⚫ OFFLINE (ĐÃ ĐĂNG XUẤT)</div>`;
+        taskHtml = `<div class="nameplate-task">⚫ OFFLINE</div>`;
       } else if (status === "checked_out") {
-        taskHtml = `<div class="nameplate-task">🏠 ĐÃ TAN LÀM (16:00)</div>`;
+        taskHtml = `<div class="nameplate-task">🏠 ĐÃ CHECK-OUT (${store.getEmployeeEndTime(emp)})</div>`;
       } else if (pendingTask) {
         const dl = pendingTask.deadline
           ? new Date(pendingTask.deadline).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) +

@@ -80,13 +80,12 @@ class App {
     soundManager.playActionSuccess();
     document.getElementById("login-overlay").classList.add("hidden");
     document.getElementById("hud-root").classList.remove("hidden");
-    await store.setEmployeePresence(emp.id, true);
     this.updateHud();
     this.refreshGps();
   }
 
   async logout() {
-    const loggedOutId = this.currentUser?.id;
+    // Keep checked-in employees online even after logout or closing browser until scheduled check-out!
     this.currentUser = null;
     sessionStorage.removeItem("upmedia_logged_emp");
     this.scene3d.setBuildMode(false);
@@ -94,9 +93,6 @@ class App {
     document.getElementById("hud-root").classList.add("hidden");
     document.getElementById("login-overlay").classList.remove("hidden");
     this.ui.closeModal();
-    if (loggedOutId) {
-      await store.setEmployeePresence(loggedOutId, false);
-    }
   }
 
   bindHudEvents() {
@@ -285,9 +281,7 @@ class App {
       const target = btn.dataset.simTime === "real" ? null : btn.dataset.simTime;
       btn.classList.toggle("btn-hud-admin", target === (sim || null));
     });
-    if (now.getHours() >= 16) {
-      store.autoCheckOutAt4PM();
-    }
+    store.autoCheckOutBySchedule(now);
   }
 
   startClock() {

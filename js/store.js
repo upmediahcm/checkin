@@ -40,10 +40,10 @@ function createInitialData() {
       portalUrl: "https://example.com"
     },
     departments: [
-      { id: "director", name: "Phòng Giám Đốc", defaultStartTime: "09:00", color: "#feca57", zone: { x: -7, z: -5, w: 6, d: 5 } },
-      { id: "media", name: "Phòng Quay Dựng / Media", defaultStartTime: "09:00", color: "#ff9ff3", zone: { x: 1, z: -5, w: 8, d: 5 } },
-      { id: "content", name: "Phòng Content / Social", defaultStartTime: "09:00", color: "#54a0ff", zone: { x: -7, z: 2, w: 6, d: 6 } },
-      { id: "account", name: "Phòng Account / Sales", defaultStartTime: "09:00", color: "#1dd1a1", zone: { x: 1, z: 2, w: 5, d: 6 } }
+      { id: "director", name: "Phòng Giám Đốc", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#feca57", zone: { x: -7, z: -5, w: 6, d: 5 } },
+      { id: "media", name: "Phòng Quay Dựng / Media", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#ff9ff3", zone: { x: 1, z: -5, w: 8, d: 5 } },
+      { id: "content", name: "Phòng Content / Social", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#54a0ff", zone: { x: -7, z: 2, w: 6, d: 6 } },
+      { id: "account", name: "Phòng Account / Sales", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#1dd1a1", zone: { x: 1, z: 2, w: 5, d: 6 } }
     ],
     employees: [
       { id: "emp_1", code: "admin", email: "admin@upmedia.vn", password: "Bn123456@", name: "Giám Đốc UP MEDIA", role: "admin", deptId: "director", chibiType: 4, gender: "female", deskId: "desk_dir_1", customStartTime: "" },
@@ -285,6 +285,14 @@ class OfficeStore {
     return dept?.defaultStartTime || "09:00";
   }
 
+  getEmployeeEndTime(emp) {
+    if (emp.customEndTime && /^\d{2}:\d{2}$/.test(emp.customEndTime)) {
+      return emp.customEndTime;
+    }
+    const dept = this.state.departments.find((d) => d.id === emp.deptId);
+    return dept?.defaultEndTime || "16:00";
+  }
+
   getTodayAttendance(empId) {
     const today = getTodayDateStr();
     return this.state.attendance.find((a) => a.empId === empId && a.date === today) || null;
@@ -292,20 +300,15 @@ class OfficeStore {
 
   /**
    * Determines employee real-time status:
-   * - "early": checked in >= 15 mins before startTime
-   * - "ontime": checked in on time
-   * - "late": checked in late
-   * - "commuting": not checked in yet and current time <= startTime + 60 mins
-   * - "absent": not checked in and past startTime + 60 mins
+   * - Stays online even if logged out or browser closed, until checked out at scheduled endTime!
    */
   getEmployeeStatus(emp, nowDate = this.getCurrentNow()) {
-    if (emp.isOnline === false) {
-      return "offline";
-    }
-
     const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
-    // Auto check-out at 16:00 (4:00 PM)
-    if (nowMins >= 16 * 60) {
+    const endStr = this.getEmployeeEndTime(emp);
+    const [eh, em] = endStr.split(":").map(Number);
+    const endMins = eh * 60 + em;
+
+    if (nowMins >= endMins) {
       return "checked_out";
     }
 
@@ -325,28 +328,41 @@ class OfficeStore {
     return "commuting";
   }
 
-  setEmployeePresence(empId, isOnline) {
-    return this.commit((s) => {
-      const emp = s.employees.find((e) => e.id === empId);
-      if (emp) {
-        emp.isOnline = isOnline;
-        if (!isOnline) emp.lastLogoutAt = Date.now();
-      }
-    });
-  }
-
-  autoCheckOutAt4PM() {
+  autoCheckOutBySchedule(nowDate = this.getCurrentNow()) {
     const today = getTodayDateStr();
-    const hasPending = (this.state?.attendance || []).some((a) => a.date === today && !a.checkedOut);
-    if (!hasPending) return Promise.resolve();
+    const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
+    const toCheckOut = [];
+    for (const emp of this.state?.employees || []) {
+      const att = this.state.attendance.find((a) => a.empId === emp.id && a.date === today && !a.checkedOut);
+      if (!att) continue;
+      const endStr = this.getEmployeeEndTime(emp);
+      const [eh, em] = endStr.split(":").map(Number);
+      if (nowMins >= eh * 60 + em) {
+        toCheckOut.push({ attId: att.id, endStr });
+      }
+    }
+    if (toCheckOut.length === 0) return Promise.resolve();
+    const map = new Map(toCheckOut.map((x) => [x.attId, x.endStr]));
     return this.commit((s) => {
       s.attendance.forEach((a) => {
-        if (a.date === today && !a.checkedOut) {
+        if (map.has(a.id) && !a.checkedOut) {
           a.checkedOut = true;
-          a.checkOutTime = "16:00:00";
+          a.checkOutTime = `${map.get(a.id)}:00`;
         }
       });
     });
+  }
+
+  async changePassword(empId, oldPw, newPw) {
+    const emp = (this.state?.employees || []).find((e) => e.id === empId);
+    if (!emp) return { ok: false, error: "Không tìm thấy tài khoản!" };
+    if (emp.password !== oldPw) return { ok: false, error: "Mật khẩu hiện tại không đúng!" };
+    if (!newPw || newPw.length < 3) return { ok: false, error: "Mật khẩu mới phải từ 3 ký tự trở lên!" };
+    await this.commit((s) => {
+      const target = s.employees.find((e) => e.id === empId);
+      if (target) target.password = newPw;
+    });
+    return { ok: true };
   }
 
   authenticate(identifier, password) {

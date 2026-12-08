@@ -82,7 +82,66 @@ export class UIController {
       case "admin":
         this.renderAdminModal();
         break;
+      case "change_password":
+        this.renderChangePasswordModal();
+        break;
     }
+  }
+
+  buildTimeSelectOptions(selectedVal = "", includeInherit = false, inheritLabel = "Theo phòng ban") {
+    const slots = [];
+    if (includeInherit) {
+      slots.push(`<option value="" ${!selectedVal ? "selected" : ""}>${inheritLabel}</option>`);
+    }
+    for (let h = 6; h <= 23; h++) {
+      for (const m of [0, 30]) {
+        const val = `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+        slots.push(`<option value="${val}" ${selectedVal === val ? "selected" : ""}>${val}</option>`);
+      }
+    }
+    return slots.join("");
+  }
+
+  renderChangePasswordModal() {
+    this.modalTitle.textContent = "🔑 Đổi Mật Khẩu Tài Khoản";
+    const u = this.app.currentUser;
+    this.modalBody.innerHTML = `
+      <form id="change-pw-form" class="card-box">
+        <p style="margin-top:0;font-size:13px;color:var(--ink-muted);">Tài khoản: <strong>${escapeHtml(u?.name || "")}</strong> (${escapeHtml(u?.code || "")})</p>
+        <div class="form-group">
+          <label>Mật khẩu hiện tại</label>
+          <input name="oldPw" type="password" placeholder="Nhập mật khẩu hiện tại" required />
+        </div>
+        <div class="form-group">
+          <label>Mật khẩu mới</label>
+          <input name="newPw" type="password" placeholder="Nhập mật khẩu mới (tối thiểu 3 ký tự)" required />
+        </div>
+        <div class="form-group">
+          <label>Xác nhận mật khẩu mới</label>
+          <input name="confirmPw" type="password" placeholder="Nhập lại mật khẩu mới" required />
+        </div>
+        <button type="submit" class="btn btn-primary">💾 Cập nhật mật khẩu</button>
+      </form>
+    `;
+
+    const form = document.getElementById("change-pw-form");
+    form?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (form.newPw.value !== form.confirmPw.value) {
+        soundManager.playError();
+        showToast("Mật khẩu xác nhận không khớp!", "warn");
+        return;
+      }
+      const res = await store.changePassword(u.id, form.oldPw.value, form.newPw.value);
+      if (!res.ok) {
+        soundManager.playError();
+        showToast(res.error || "Không thể đổi mật khẩu!", "warn");
+        return;
+      }
+      soundManager.playActionSuccess();
+      showToast("Đã đổi mật khẩu thành công!", "success");
+      this.closeModal();
+    });
   }
 
   renderNoticesModal() {
@@ -456,19 +515,30 @@ export class UIController {
             <div class="form-group"><label>Bàn làm việc</label>
               <select name="deskId">${(s.officeLayout.desks || []).map((d) => `<option value="${d.id}">${d.id} (${d.deptId})</option>`).join("")}</select>
             </div>
-            <div class="form-group"><label>Giờ riêng (tùy chọn)</label><input name="customStartTime" placeholder="VD: 09:00" /></div>
+            <div class="form-group"><label>Giờ làm riêng (Từ)</label>
+              <select name="customStartTime">${this.buildTimeSelectOptions("", true, "Theo phòng ban")}</select>
+            </div>
+            <div class="form-group"><label>Giờ tan làm (Đến)</label>
+              <select name="customEndTime">${this.buildTimeSelectOptions("", true, "Theo phòng ban")}</select>
+            </div>
           </div>
           <button type="submit" class="btn btn-primary btn-sm">Lưu nhân viên mới</button>
         </form>
         <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>NV</th><th>Phòng / Chức vụ</th><th>Giờ chuẩn</th><th>Chibi</th><th>Xóa</th></tr></thead>
+          <thead><tr><th>NV &amp; Mật khẩu</th><th>Phòng / Chức vụ</th><th>Giờ làm việc (Từ → Đến)</th><th>Chibi</th><th>Xóa</th></tr></thead>
           <tbody>
             ${s.employees
               .map((e) => {
                 const dept = s.departments.find((d) => d.id === e.deptId);
                 const preset = CHIBI_PRESETS[e.chibiType % 10];
+                const st = store.getEmployeeStatus(e);
+                const statusText = st === "checked_out" ? "🏠 Check-out" : "🟢 Online";
                 return `<tr>
-                  <td><strong>${escapeHtml(e.name)}</strong><br><small>${escapeHtml(e.code)} • ${e.isOnline === false ? "⚫ Offline" : "🟢 Online"}</small></td>
+                  <td>
+                    <strong>${escapeHtml(e.name)}</strong><br>
+                    <small>${escapeHtml(e.code)} • ${statusText}</small><br>
+                    <small>🔑 MK: <code style="background:#f1f3f5;padding:1px 5px;border-radius:4px;">${escapeHtml(e.password)}</code></small>
+                  </td>
                   <td>
                     <select class="emp-dept-select" data-emp-id="${e.id}" style="padding:4px 6px;border-radius:8px;border:1px solid #dfe6e9;margin-bottom:4px;width:100%;">
                       ${s.departments.map((d) => `<option value="${d.id}" ${d.id === e.deptId ? "selected" : ""}>${escapeHtml(d.name)}</option>`).join("")}
@@ -479,7 +549,17 @@ export class UIController {
                       <option value="admin" ${e.role === "admin" ? "selected" : ""}>👑 Giám đốc</option>
                     </select>
                   </td>
-                  <td><input type="text" class="emp-time-input" data-emp-id="${e.id}" value="${escapeHtml(e.customStartTime || "")}" placeholder="${dept?.defaultStartTime || "08:30"}" style="width:76px;padding:4px 6px;border-radius:8px;border:1px solid #dfe6e9;" /></td>
+                  <td>
+                    <div style="display:flex;gap:4px;align-items:center;">
+                      <select class="emp-start-select" data-emp-id="${e.id}" style="padding:4px;border-radius:8px;border:1px solid #dfe6e9;">
+                        ${this.buildTimeSelectOptions(e.customStartTime || "", true, `MĐ (${dept?.defaultStartTime || "09:00"})`)}
+                      </select>
+                      <span>→</span>
+                      <select class="emp-end-select" data-emp-id="${e.id}" style="padding:4px;border-radius:8px;border:1px solid #dfe6e9;">
+                        ${this.buildTimeSelectOptions(e.customEndTime || "", true, `MĐ (${dept?.defaultEndTime || "16:00"})`)}
+                      </select>
+                    </div>
+                  </td>
                   <td>${preset.icon} ${preset.label}</td>
                   <td>${e.id !== this.app.currentUser.id ? `<button class="btn btn-sm btn-danger btn-del-emp" data-id="${e.id}">🗑️</button>` : "—"}</td>
                 </tr>`;
@@ -493,19 +573,26 @@ export class UIController {
           <h3>➕ Thêm Phòng Ban Mới</h3>
           <div class="grid-3">
             <div class="form-group"><label>Tên phòng ban</label><input name="name" placeholder="VD: Phòng Thiết Kế" required /></div>
-            <div class="form-group"><label>Giờ vào làm chuẩn</label><input name="defaultStartTime" type="time" value="09:00" required /></div>
+            <div class="form-group"><label>Từ giờ</label><select name="defaultStartTime">${this.buildTimeSelectOptions("09:00", false)}</select></div>
+            <div class="form-group"><label>Đến giờ (Tự check-out)</label><select name="defaultEndTime">${this.buildTimeSelectOptions("16:00", false)}</select></div>
             <div class="form-group"><label>Màu sắc</label><input name="color" type="color" value="#74b9ff" /></div>
           </div>
           <button type="submit" class="btn btn-primary btn-sm">Thêm phòng ban</button>
         </form>
         <div class="table-wrap"><table class="data-table">
-          <thead><tr><th>Phòng ban</th><th>Giờ vào làm chuẩn</th><th>Xóa</th></tr></thead>
+          <thead><tr><th>Phòng ban</th><th>Giờ làm việc (Từ → Đến)</th><th>Xóa</th></tr></thead>
           <tbody>
             ${s.departments
               .map(
                 (d) => `<tr>
                 <td><strong>${escapeHtml(d.name)}</strong></td>
-                <td><input type="time" class="dept-time-input" data-dept-id="${d.id}" value="${d.defaultStartTime}" style="padding:4px 8px;border-radius:8px;border:1px solid #dfe6e9;" /></td>
+                <td>
+                  <div style="display:flex;gap:6px;align-items:center;">
+                    <select class="dept-start-select" data-dept-id="${d.id}" style="padding:4px 8px;border-radius:8px;border:1px solid #dfe6e9;">${this.buildTimeSelectOptions(d.defaultStartTime || "09:00", false)}</select>
+                    <span>→</span>
+                    <select class="dept-end-select" data-dept-id="${d.id}" style="padding:4px 8px;border-radius:8px;border:1px solid #dfe6e9;">${this.buildTimeSelectOptions(d.defaultEndTime || "16:00", false)}</select>
+                  </div>
+                </td>
                 <td><button class="btn btn-sm btn-danger btn-del-dept" data-id="${d.id}">🗑️</button></td>
               </tr>`
               )
@@ -656,7 +743,8 @@ export class UIController {
           role: addEmpForm.role.value,
           chibiType: Number(addEmpForm.chibiType.value),
           deskId: addEmpForm.deskId.value,
-          customStartTime: addEmpForm.customStartTime.value.trim()
+          customStartTime: addEmpForm.customStartTime.value,
+          customEndTime: addEmpForm.customEndTime.value
         });
       });
       showToast("Đã thêm nhân viên mới!", "success");
@@ -691,13 +779,25 @@ export class UIController {
       });
     });
 
-    this.modalBody.querySelectorAll(".emp-time-input").forEach((inp) => {
-      inp.addEventListener("change", async () => {
+    this.modalBody.querySelectorAll(".emp-start-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
         await store.commit((s) => {
-          const emp = s.employees.find((x) => x.id === inp.dataset.empId);
-          if (emp) emp.customStartTime = inp.value.trim();
+          const emp = s.employees.find((x) => x.id === sel.dataset.empId);
+          if (emp) emp.customStartTime = sel.value;
         });
-        showToast("Đã cập nhật giờ riêng của nhân viên!", "success");
+        soundManager.playActionSuccess();
+        showToast("Đã cập nhật giờ vào làm của nhân viên!", "success");
+      });
+    });
+
+    this.modalBody.querySelectorAll(".emp-end-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        await store.commit((s) => {
+          const emp = s.employees.find((x) => x.id === sel.dataset.empId);
+          if (emp) emp.customEndTime = sel.value;
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã cập nhật giờ tự động check-out của nhân viên!", "success");
       });
     });
 
@@ -718,6 +818,7 @@ export class UIController {
           id: `dept_${Date.now()}`,
           name: addDeptForm.name.value.trim(),
           defaultStartTime: addDeptForm.defaultStartTime.value,
+          defaultEndTime: addDeptForm.defaultEndTime.value,
           color: addDeptForm.color.value
         });
       });
@@ -725,13 +826,25 @@ export class UIController {
       this.renderAdminModal();
     });
 
-    this.modalBody.querySelectorAll(".dept-time-input").forEach((inp) => {
-      inp.addEventListener("change", async () => {
+    this.modalBody.querySelectorAll(".dept-start-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
         await store.commit((s) => {
-          const d = s.departments.find((x) => x.id === inp.dataset.deptId);
-          if (d) d.defaultStartTime = inp.value;
+          const d = s.departments.find((x) => x.id === sel.dataset.deptId);
+          if (d) d.defaultStartTime = sel.value;
         });
-        showToast("Đã cập nhật giờ chấm công phòng ban!", "success");
+        soundManager.playActionSuccess();
+        showToast("Đã cập nhật giờ vào làm phòng ban!", "success");
+      });
+    });
+
+    this.modalBody.querySelectorAll(".dept-end-select").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        await store.commit((s) => {
+          const d = s.departments.find((x) => x.id === sel.dataset.deptId);
+          if (d) d.defaultEndTime = sel.value;
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã cập nhật giờ check-out phòng ban!", "success");
       });
     });
 
