@@ -92,16 +92,15 @@
         </button>
       </div>
 
-      <div class="hud-actions-row">
+      <div id="admin-sim-row" class="hud-actions-row hidden">
         <button class="btn-hud btn-time-sim" data-sim-time="08:40" title="Test hoạt cảnh đi làm sớm & nắng sáng">⏰ 08:40 (Sáng)</button>
         <button class="btn-hud btn-time-sim" data-sim-time="08:55" title="Test hoạt cảnh đúng giờ">⏰ 08:55 (Đúng giờ)</button>
         <button class="btn-hud btn-time-sim" data-sim-time="09:10" title="Test hoạt cảnh đi trễ vấp té">⏰ 09:10 (Trễ)</button>
         <button class="btn-hud btn-time-sim" data-sim-time="12:30" title="Test ánh sáng khung giờ trưa">☀️ 12:30 (Trưa)</button>
+        <button class="btn-hud btn-time-sim" data-sim-time="16:05" title="Test tự động check-out 4h chiều">🕓 16:05 (Tan làm)</button>
         <button class="btn-hud btn-time-sim" data-sim-time="20:00" title="Test ánh sáng buổi tối & đèn xe">🌙 20:00 (Tối)</button>
         <button class="btn-hud btn-time-sim" data-sim-time="real" title="Dùng giờ hệ thống thật">🕒 Giờ thật</button>
         <button id="btn-test-50-staff" class="btn-hud btn-hud-build" title="Đưa 50 nhân viên vào làm việc cùng lúc buổi sáng">👥 Test 50 NV (Sáng)</button>
-        <button id="btn-toggle-bgm" class="btn-hud" title="Bật / Tắt nhạc nền văn phòng">🎵 Nhạc: Bật</button>
-        <button id="btn-toggle-sfx" class="btn-hud" title="Bật / Tắt âm thanh hiệu ứng">🔊 SFX: Bật</button>
       </div>
 
       <div class="hud-actions-row">
@@ -109,6 +108,8 @@
         <button class="btn-hud" data-open-modal="attendance">🏆 Bảng chấm công</button>
         <button class="btn-hud" data-open-modal="resources">📚 Phòng Tài Nguyên</button>
         <button id="btn-my-tasks" class="btn-hud" data-open-modal="tasks">✅ Công việc <span id="badge-pending-tasks" class="count-badge hidden">0</span></button>
+        <button id="btn-toggle-bgm" class="btn-hud" title="Bật / Tắt nhạc nền văn phòng">🎵 Nhạc: Bật</button>
+        <button id="btn-toggle-sfx" class="btn-hud" title="Bật / Tắt âm thanh hiệu ứng">🔊 SFX: Bật</button>
         <button id="btn-manager-panel" class="btn-hud btn-hud-accent hidden" data-open-modal="manager">🌟 Quản lý phòng</button>
         <button id="btn-admin-panel" class="btn-hud btn-hud-admin hidden" data-open-modal="admin">⚙️ Quản trị GĐ</button>
         <button id="btn-build-mode" class="btn-hud btn-hud-build hidden">🏗️ Mở rộng văn phòng</button>
