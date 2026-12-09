@@ -5,8 +5,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { createChibiMesh } from "./chibi.js";
-import { CHIBI_PRESETS, store } from "./store.js";
+import { createChibiMesh } from "./chibi.js?v=20261209_5";
+import { CHIBI_PRESETS, store } from "./store.js?v=20261209_5";
 import { createContactShadow, createGeometricRugTexture, getSoftGlowTexture } from "./materials.js";
 import {
   createAsphaltPBR,
@@ -26,7 +26,7 @@ import {
   createResourceRoomProps,
   createStudioCameraRig
 } from "./propsFactory.js";
-import { SaigonCityEnvironment } from "./cityEnvironment.js?v=3";
+import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_5";
 
 const GRID_STEP = 1.8;
 
@@ -1072,13 +1072,21 @@ export class Office3DScene {
       actor.deskPos = deskPos;
       actor.deskLookTarget = deskLookTarget;
       actor.deskRotY = desk?.rotY || 0;
+      actor.logoutActivity = emp.logoutActivity || "coffee";
+      actor.empIndex = idx;
       actor.nameEl.className = `chibi-nameplate status-${status}`;
 
       // Show pending task + deadline directly under employee name
       const pendingTask = (state.tasks || []).find((t) => t.assignedTo === emp.id && t.status === "pending");
       let taskHtml = "";
       if (status === "offline") {
-        taskHtml = `<div class="nameplate-task">⚫ OFFLINE</div>`;
+        const actText =
+          actor.logoutActivity === "vincom"
+            ? "🛍️ ĐANG DẠO VINCOM"
+            : actor.logoutActivity === "cinema"
+            ? "🎬 ĐANG ĐI XEM PHIM"
+            : "☕ ĐANG ĐI CÀ PHÊ";
+        taskHtml = `<div class="nameplate-task">⚫ OFFLINE • ${actText}</div>`;
       } else if (status === "checked_out") {
         taskHtml = `<div class="nameplate-task">🏠 ĐÃ CHECK-OUT (${store.getEmployeeEndTime(emp)})</div>`;
       } else if (pendingTask) {
@@ -1344,7 +1352,35 @@ export class Office3DScene {
           rightArm.rotation.x = 0;
           bubbleEl.classList.add("hidden");
         }
-      } else if (animState === "offline" || animState === "checked_out") {
+      } else if (animState === "offline") {
+        bike.visible = false;
+        mesh.visible = true;
+        bodyPivot.rotation.set(0, 0, 0);
+        bodyPivot.position.y = 0;
+        const idxOffset = (actor.empIndex || 0) * 1.4;
+        const act = actor.logoutActivity || "coffee";
+        let cx = -14.8;
+        let cz = 7.8;
+        let walkAmp = 2.0;
+        if (act === "vincom") {
+          cx = 0;
+          cz = 40.4;
+          walkAmp = 5.5;
+        } else if (act === "cinema") {
+          cx = -36.5;
+          cz = 40.4;
+          walkAmp = 3.2;
+        }
+        const phase = elapsed * 0.42 + idxOffset;
+        const px = cx + Math.sin(phase) * walkAmp;
+        const dir = Math.cos(phase) >= 0 ? 1 : -1;
+        mesh.position.set(px, 0.1, cz);
+        mesh.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+        leftLeg.rotation.x = Math.sin(elapsed * 7) * 0.4;
+        rightLeg.rotation.x = -Math.sin(elapsed * 7) * 0.4;
+        coffeeProp.visible = act === "coffee";
+        bubbleEl.classList.add("hidden");
+      } else if (animState === "checked_out") {
         bike.visible = false;
         mesh.visible = false; // Left the office!
         mesh.position.set(0, 0.14, 10.6);

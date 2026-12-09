@@ -1,6 +1,6 @@
-import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js";
-import { Office3DScene } from "./office3d.js";
-import { UIController, showToast } from "./ui.js?v=20261209_4";
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_5";
+import { Office3DScene } from "./office3d.js?v=20261209_5";
+import { UIController, showToast } from "./ui.js?v=20261209_5";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 
@@ -82,12 +82,13 @@ class App {
     soundManager.playActionSuccess();
     document.getElementById("login-overlay").classList.add("hidden");
     document.getElementById("hud-root").classList.remove("hidden");
+    await store.setEmployeeLoggedOut(emp.id, false);
     this.updateHud();
     this.refreshGps();
   }
 
   async logout() {
-    // Keep checked-in employees online even after logout or closing browser until scheduled check-out!
+    const loggedOutId = this.currentUser?.id;
     this.currentUser = null;
     sessionStorage.removeItem("upmedia_logged_emp");
     this.scene3d.setBuildMode(false);
@@ -95,6 +96,9 @@ class App {
     document.getElementById("hud-root").classList.add("hidden");
     document.getElementById("login-overlay").classList.remove("hidden");
     this.ui.closeModal();
+    if (loggedOutId) {
+      await store.setEmployeeLoggedOut(loggedOutId, true);
+    }
   }
 
   bindHudEvents() {

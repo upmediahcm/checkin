@@ -314,6 +314,10 @@ class OfficeStore {
    * - Stays online even if logged out or browser closed, until checked out at scheduled endTime!
    */
   getEmployeeStatus(emp, nowDate = this.getCurrentNow()) {
+    if (emp.isLoggedOut === true) {
+      return "offline";
+    }
+
     const nowMins = nowDate.getHours() * 60 + nowDate.getMinutes();
     const endStr = this.getEmployeeEndTime(emp);
     const [eh, em] = endStr.split(":").map(Number);
@@ -337,6 +341,20 @@ class OfficeStore {
       return "absent";
     }
     return "commuting";
+  }
+
+  setEmployeeLoggedOut(empId, isLoggedOut) {
+    const activities = ["coffee", "vincom", "cinema"];
+    const picked = activities[Math.floor(Math.random() * activities.length)];
+    return this.commit((s) => {
+      const emp = s.employees.find((e) => e.id === empId);
+      if (emp) {
+        emp.isLoggedOut = isLoggedOut;
+        if (isLoggedOut) {
+          emp.logoutActivity = picked;
+        }
+      }
+    });
   }
 
   autoCheckOutBySchedule(nowDate = this.getCurrentNow()) {

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CHIBI_PRESETS } from "./store.js";
+import { CHIBI_PRESETS } from "./store.js?v=20261209_5";
 import { createContactShadow } from "./materials.js";
 import { createHairStrandPBR, getNendoroidFaceTexture } from "./TextureFactory.js?v=3";
 import { assetLoader } from "./assetLoader.js";
@@ -406,7 +406,7 @@ function makeScooterPaintTex(accentColor) {
 /**
  * Detailed Commuting Scooter (Textured body, mudguards, suspension forks, brake caliper/disc, license plate, taillight, speedometer)
  */
-function createDetailedScooterMesh(accentColor = "#ff6b9d") {
+export function createDetailedScooterMesh(accentColor = "#ff6b9d") {
   const bike = new THREE.Group();
   const bodyMat = new THREE.MeshStandardMaterial({
     map: makeScooterPaintTex(accentColor),
