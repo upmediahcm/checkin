@@ -873,7 +873,7 @@ export class UIController {
           <div class="grid-3">
             <div class="form-group"><label>Mã NV</label><input name="code" placeholder="UP009" required /></div>
             <div class="form-group"><label>Họ tên</label><input name="name" placeholder="Tên nhân viên" required /></div>
-            <div class="form-group"><label>Email</label><input name="email" type="email" placeholder="ten@upmedia.vn" required /></div>
+            <div class="form-group"><label>Email (tùy chọn)</label><input name="email" type="email" placeholder="ten@upmedia.vn (không bắt buộc)" /></div>
             <div class="form-group"><label>Mật khẩu</label><input name="password" value="123" required /></div>
             <div class="form-group"><label>Phòng ban</label>
               <select name="deptId">${s.departments.map((d) => `<option value="${d.id}">${escapeHtml(d.name)}</option>`).join("")}</select>
