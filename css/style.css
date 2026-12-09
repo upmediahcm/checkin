@@ -1067,3 +1067,14 @@ table.data-table th {
 .chibi-act-btn.milk-tea:hover {
   background: rgba(244, 114, 182, 0.45);
 }
+
+.room-label-3d.build-draggable {
+  pointer-events: auto;
+  cursor: grab;
+  border: 1.5px dashed #ffd43b;
+  background: rgba(15, 23, 42, 0.92);
+}
+.room-label-3d.build-draggable:active {
+  cursor: grabbing;
+  border-color: #ff6b9d;
+}
