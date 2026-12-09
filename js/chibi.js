@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { CHIBI_PRESETS } from "./store.js?v=20261209_7";
+import { CHIBI_PRESETS } from "./store.js?v=20261209_8";
 import { createContactShadow } from "./materials.js";
 import { createHairStrandPBR, getNendoroidFaceTexture } from "./TextureFactory.js?v=3";
 import { assetLoader } from "./assetLoader.js";

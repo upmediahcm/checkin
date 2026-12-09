@@ -5,8 +5,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { createChibiMesh } from "./chibi.js?v=20261209_7";
-import { CHIBI_PRESETS, store } from "./store.js?v=20261209_7";
+import { createChibiMesh } from "./chibi.js?v=20261209_8";
+import { CHIBI_PRESETS, store } from "./store.js?v=20261209_8";
 import { createContactShadow, createGeometricRugTexture, getSoftGlowTexture } from "./materials.js";
 import {
   createAsphaltPBR,
@@ -26,7 +26,7 @@ import {
   createResourceRoomProps,
   createStudioCameraRig
 } from "./propsFactory.js";
-import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_7";
+import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_8";
 
 const GRID_STEP = 1.8;
 
@@ -80,6 +80,8 @@ export class Office3DScene {
     this.scene.add(this.dynamicGroup);
 
     this.chibiActors = new Map();
+    this.chibiHitboxes = [];
+    this.activeInteractions = [];
     this.roomLabels = [];
     this.serverLeds = [];
     this.streetLampLights = [];
@@ -1040,6 +1042,17 @@ export class Office3DScene {
           actor.bubbleEl.remove();
         }
         const mesh = createChibiMesh(emp.chibiType, emp.gender || null);
+        const hitbox = new THREE.Mesh(
+          new THREE.BoxGeometry(0.95, 1.85, 0.95),
+          new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+        );
+        hitbox.position.set(0, 0.9, 0);
+        hitbox.userData = {
+          interactiveType: "chibi",
+          empId: emp.id,
+          tooltip: `👆 ${emp.name} (Nhấp để tương tác)`
+        };
+        mesh.add(hitbox);
         this.scene.add(mesh);
 
         const nameEl = document.createElement("div");
@@ -1064,9 +1077,14 @@ export class Office3DScene {
           deskPos,
           deskLookTarget,
           deskRotY: desk?.rotY || 0,
-          hasCoffeeOnDesk: status === "early"
+          hasCoffeeOnDesk: status === "early",
+          hitbox,
+          inSocialAnim: false
         };
         this.chibiActors.set(emp.id, actor);
+      }
+      if (actor.hitbox) {
+        actor.hitbox.userData.tooltip = `👆 ${emp.name} (Nhấp để tương tác)`;
       }
 
       actor.deskPos = deskPos;
@@ -1109,6 +1127,9 @@ export class Office3DScene {
         actor.animState = status === "early" || status === "ontime" || status === "late" ? "working" : status;
       }
     });
+    this.chibiHitboxes = Array.from(this.chibiActors.values())
+      .map((a) => a.hitbox)
+      .filter(Boolean);
   }
 
   triggerCheckInAnimation(empId, status) {
@@ -1169,7 +1190,8 @@ export class Office3DScene {
         return;
       }
 
-      const hits = this.raycaster.intersectObjects(this.interactives, false);
+      const chibiHits = this.raycaster.intersectObjects(this.chibiHitboxes, false);
+      const hits = chibiHits.length > 0 ? chibiHits : this.raycaster.intersectObjects(this.interactives, false);
       if (hits.length > 0) {
         const hit = hits[0].object;
         dom.style.cursor = "pointer";
@@ -1203,11 +1225,421 @@ export class Office3DScene {
         return;
       }
 
+      const chibiHits = this.raycaster.intersectObjects(this.chibiHitboxes, false);
+      if (chibiHits.length > 0) {
+        const hit = chibiHits[0].object;
+        this.callbacks.onChibiClick?.(hit.userData.empId, e.clientX, e.clientY);
+        return;
+      }
+
       const hits = this.raycaster.intersectObjects(this.interactives, false);
       if (hits.length > 0) {
         this.callbacks.onInteract?.(hits[0].object.userData.interactiveType);
       }
     });
+  }
+
+  triggerSocialAction(initiatorId, targetId, actionType) {
+    const initiator = this.chibiActors.get(initiatorId);
+    const target = this.chibiActors.get(targetId);
+    if (!initiator || !target) return;
+
+    // Clean up any existing interaction involving these actors
+    for (let i = this.activeInteractions.length - 1; i >= 0; i--) {
+      const it = this.activeInteractions[i];
+      if (it.initiator === initiator || it.target === initiator || it.initiator === target || it.target === target) {
+        this.finishSocialInteraction(it);
+        this.activeInteractions.splice(i, 1);
+      }
+    }
+
+    const propsGroup = new THREE.Group();
+    this.scene.add(propsGroup);
+
+    let propA = null;
+    let propB = null;
+    const droplets = [];
+
+    if (actionType === "kick_butt") {
+      propA = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.45, 0),
+        new THREE.MeshStandardMaterial({ color: 0xff922b, emissive: 0xff6b6b, emissiveIntensity: 1.5 })
+      );
+      propA.visible = false;
+      propsGroup.add(propA);
+    } else if (actionType === "bonk") {
+      propA = new THREE.Mesh(
+        new THREE.SphereGeometry(0.22, 12, 12),
+        new THREE.MeshStandardMaterial({ color: 0xff4757, emissive: 0xff4757, emissiveIntensity: 0.6 })
+      );
+      propA.visible = false;
+      propsGroup.add(propA);
+    } else if (actionType === "spit") {
+      const dropMat = new THREE.MeshStandardMaterial({
+        color: 0x74c0fc,
+        emissive: 0x38bdf8,
+        emissiveIntensity: 0.9,
+        transparent: true,
+        opacity: 0.85
+      });
+      for (let d = 0; d < 6; d++) {
+        const sp = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), dropMat);
+        sp.visible = false;
+        propsGroup.add(sp);
+        droplets.push(sp);
+      }
+    } else if (actionType === "throw_stone") {
+      propA = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.18, 0),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 })
+      );
+      propA.castShadow = true;
+      propA.visible = false;
+      propsGroup.add(propA);
+    } else if (actionType === "buy_milk_tea") {
+      const cupGrp = new THREE.Group();
+      const cup = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.11, 0.08, 0.28, 12),
+        new THREE.MeshStandardMaterial({ color: 0xfde68a, roughness: 0.25 })
+      );
+      const boba = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.085, 0.08, 0.07, 12),
+        new THREE.MeshStandardMaterial({ color: 0x3e2723, roughness: 0.4 })
+      );
+      boba.position.y = -0.1;
+      const lid = new THREE.Mesh(
+        new THREE.SphereGeometry(0.11, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2),
+        new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.2 })
+      );
+      lid.position.y = 0.14;
+      const straw = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.015, 0.015, 0.22, 8),
+        new THREE.MeshStandardMaterial({ color: 0x22c55e })
+      );
+      straw.position.set(0.02, 0.22, 0);
+      straw.rotation.z = -0.15;
+      cupGrp.add(cup, boba, lid, straw);
+      cupGrp.visible = false;
+      propsGroup.add(cupGrp);
+      propA = cupGrp;
+
+      propB = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.15, 0),
+        new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0xf43f5e, emissiveIntensity: 1.4 })
+      );
+      propB.visible = false;
+      propsGroup.add(propB);
+    }
+
+    initiator.inSocialAnim = true;
+    target.inSocialAnim = true;
+
+    const durations = {
+      kick_butt: 5.4,
+      bonk: 4.0,
+      spit: 3.8,
+      throw_stone: 3.6,
+      buy_milk_tea: 4.8
+    };
+
+    this.activeInteractions.push({
+      type: actionType,
+      initiator,
+      target,
+      t: 0,
+      duration: durations[actionType] || 4.0,
+      initStartPos: initiator.mesh.position.clone(),
+      targetStartPos: target.mesh.position.clone(),
+      propsGroup,
+      propA,
+      propB,
+      droplets
+    });
+  }
+
+  finishSocialInteraction(inter) {
+    const resetActor = (a, pos) => {
+      a.inSocialAnim = false;
+      a.mesh.position.copy(pos);
+      a.mesh.scale.set(1, 1, 1);
+      const ud = a.mesh.userData;
+      ud.bodyPivot.rotation.set(0, 0, 0);
+      ud.bodyPivot.position.y = 0;
+      ud.leftArm.rotation.set(0, 0, 0);
+      ud.rightArm.rotation.set(0, 0, 0);
+      ud.leftLeg.rotation.set(0, 0, 0);
+      ud.rightLeg.rotation.set(0, 0, 0);
+      ud.dizzyRing.visible = false;
+      a.bubbleEl.classList.add("hidden");
+    };
+    resetActor(inter.initiator, inter.initStartPos);
+    resetActor(inter.target, inter.targetStartPos);
+    if (inter.propsGroup) this.scene.remove(inter.propsGroup);
+  }
+
+  updateSocialInteractions(dt, elapsed) {
+    for (let i = this.activeInteractions.length - 1; i >= 0; i--) {
+      const inter = this.activeInteractions[i];
+      inter.t += dt;
+      const t = inter.t;
+      const { initiator, target, initStartPos, targetStartPos, propA, propB, droplets } = inter;
+      const iMesh = initiator.mesh;
+      const tMesh = target.mesh;
+      const iUD = iMesh.userData;
+      const tUD = tMesh.userData;
+      const sameActor = initiator === target;
+
+      const setFace = (ud, tex) => {
+        if (ud.faceMat && ud.faceMat.map !== tex) {
+          ud.faceMat.map = tex;
+          ud.faceMat.needsUpdate = true;
+        }
+      };
+
+      const walkLimbs = (ud, speed = 18) => {
+        ud.leftLeg.rotation.x = Math.sin(elapsed * speed) * 0.65;
+        ud.rightLeg.rotation.x = -Math.sin(elapsed * speed) * 0.65;
+        ud.leftArm.rotation.x = -Math.sin(elapsed * speed) * 0.5;
+        ud.rightArm.rotation.x = Math.sin(elapsed * speed) * 0.5;
+      };
+      const zeroLimbs = (ud) => {
+        ud.leftLeg.rotation.x = 0;
+        ud.rightLeg.rotation.x = 0;
+        ud.leftArm.rotation.x = 0;
+        ud.rightArm.rotation.x = 0;
+      };
+
+      if (inter.type === "kick_butt") {
+        // Position behind target
+        const behindPos = targetStartPos.clone().add(new THREE.Vector3(-0.7, 0, -0.6));
+        const flyOutPos = new THREE.Vector3(targetStartPos.x + 2.5, 0.12, 21.5);
+
+        if (t < 1.1) {
+          const k = t / 1.1;
+          iMesh.position.lerpVectors(initStartPos, behindPos, k);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          walkLimbs(iUD, 20);
+          initiator.bubbleEl.textContent = "🦶 Đứng lại đó!";
+          initiator.bubbleEl.classList.remove("hidden");
+          target.bubbleEl.textContent = "❓ Ủa gì zợ?";
+          target.bubbleEl.classList.remove("hidden");
+        } else if (t < 1.5) {
+          const k = (t - 1.1) / 0.4;
+          iMesh.position.copy(behindPos);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          zeroLimbs(iUD);
+          iUD.rightLeg.rotation.x = -1.4 * Math.sin(k * Math.PI);
+          if (propA) {
+            propA.visible = true;
+            propA.position.copy(targetStartPos).add(new THREE.Vector3(0, 0.6, 0));
+            propA.rotation.y += dt * 12;
+            propA.scale.setScalar(0.8 + k * 0.9);
+          }
+          initiator.bubbleEl.textContent = "💥 HÂY DA!! (ĐÁ ĐÍT)";
+          target.bubbleEl.textContent = "😱 ÁAAA!!";
+        } else if (t < 3.2) {
+          if (propA) propA.visible = false;
+          zeroLimbs(iUD);
+          const k = (t - 1.5) / 1.7;
+          tMesh.position.lerpVectors(targetStartPos, flyOutPos, k);
+          tMesh.position.y += Math.sin(k * Math.PI) * 5.2;
+          tUD.bodyPivot.rotation.x += dt * 11;
+          tUD.dizzyRing.visible = true;
+          tUD.dizzyRing.rotation.y = elapsed * 8;
+          setFace(tUD, tUD.dizzyFaceTex);
+          initiator.bubbleEl.textContent = "😂 Haha bay ra đường luôn!";
+          target.bubbleEl.textContent = "💨 Bay ra ngoài công ty rồi!!";
+        } else if (t < 5.4) {
+          const k = (t - 3.2) / 2.2;
+          if (!sameActor) {
+            iMesh.position.lerpVectors(behindPos, initStartPos, Math.min(1, k * 1.4));
+            iMesh.lookAt(initStartPos.x, iMesh.position.y, initStartPos.z);
+            if (k < 0.7) walkLimbs(iUD, 14);
+            else zeroLimbs(iUD);
+          }
+          tUD.bodyPivot.rotation.set(0, 0, 0);
+          tUD.dizzyRing.visible = false;
+          tMesh.position.lerpVectors(flyOutPos, targetStartPos, k);
+          tMesh.lookAt(targetStartPos.x, tMesh.position.y, targetStartPos.z);
+          walkLimbs(tUD, 22);
+          initiator.bubbleEl.textContent = "😜 Đáng đời nha!";
+          target.bubbleEl.textContent = "😭 Đau mông quá, chạy vô lại!!";
+        }
+      } else if (inter.type === "bonk") {
+        const nearPos = targetStartPos.clone().add(new THREE.Vector3(0.75, 0, 0.55));
+        if (t < 1.0) {
+          const k = t / 1.0;
+          iMesh.position.lerpVectors(initStartPos, nearPos, k);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          walkLimbs(iUD, 18);
+          initiator.bubbleEl.textContent = "👊 Lại đây biểu coi!";
+          initiator.bubbleEl.classList.remove("hidden");
+        } else if (t < 2.2) {
+          iMesh.position.copy(nearPos);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          zeroLimbs(iUD);
+          const swing = Math.sin((t - 1.0) * 10);
+          iUD.rightArm.rotation.x = -1.6 - swing * 0.9;
+          iUD.bodyPivot.position.y = Math.max(0, swing * 0.25);
+          tMesh.scale.set(1.12, 0.74 + Math.abs(swing) * 0.14, 1.12);
+          tUD.dizzyRing.visible = true;
+          tUD.dizzyRing.rotation.y = elapsed * 7;
+          setFace(tUD, tUD.dizzyFaceTex);
+          if (propA) {
+            propA.visible = true;
+            propA.position.copy(targetStartPos).add(new THREE.Vector3(0, 1.55, 0));
+          }
+          initiator.bubbleEl.textContent = "🔨 BỐP! BỐP! (KÍ ĐẦU)";
+          target.bubbleEl.textContent = "💫 Ui da! Nổi cục u rồi!";
+          target.bubbleEl.classList.remove("hidden");
+        } else {
+          const k = (t - 2.2) / 1.8;
+          tMesh.scale.set(1, 1, 1);
+          tUD.bodyPivot.rotation.z = Math.sin(elapsed * 10) * 0.15;
+          if (!sameActor) {
+            iMesh.position.lerpVectors(nearPos, initStartPos, k);
+            iMesh.lookAt(initStartPos.x, iMesh.position.y, initStartPos.z);
+            walkLimbs(iUD, 14);
+          }
+          initiator.bubbleEl.textContent = "😜 Chừa tật lười nha!";
+          target.bubbleEl.textContent = "🤕 Đau đầu quá đi...";
+        }
+      } else if (inter.type === "spit") {
+        const frontPos = targetStartPos.clone().add(new THREE.Vector3(0, 0, 1.3));
+        if (t < 1.0) {
+          iMesh.position.lerpVectors(initStartPos, frontPos, t / 1.0);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          walkLimbs(iUD, 18);
+          initiator.bubbleEl.textContent = "😤 Khà... khà...";
+          initiator.bubbleEl.classList.remove("hidden");
+        } else if (t < 2.1) {
+          const k = (t - 1.0) / 1.1;
+          iMesh.position.copy(frontPos);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          zeroLimbs(iUD);
+          iUD.bodyPivot.rotation.x = k < 0.3 ? -0.35 : 0.35;
+          droplets.forEach((sp, idx) => {
+            sp.visible = true;
+            const dk = Math.min(1, Math.max(0, (k - idx * 0.06) * 1.4));
+            sp.position.lerpVectors(
+              frontPos.clone().add(new THREE.Vector3(0, 1.15, 0)),
+              targetStartPos.clone().add(new THREE.Vector3((idx - 2.5) * 0.08, 1.1, 0)),
+              dk
+            );
+            sp.position.y += Math.sin(dk * Math.PI) * 0.35;
+          });
+          setFace(tUD, tUD.dizzyFaceTex);
+          initiator.bubbleEl.textContent = "💦 PHÙ!!";
+          target.bubbleEl.textContent = "🤢 EO ÔI!! DƠ QUÁ!!";
+          target.bubbleEl.classList.remove("hidden");
+        } else {
+          droplets.forEach((sp) => (sp.visible = false));
+          iUD.bodyPivot.rotation.x = 0;
+          tUD.leftArm.rotation.x = Math.sin(elapsed * 20) * 0.9 - 1.0;
+          tUD.rightArm.rotation.x = -Math.sin(elapsed * 20) * 0.9 - 1.0;
+          if (!sameActor) {
+            iMesh.position.lerpVectors(frontPos, initStartPos, (t - 2.1) / 1.7);
+            iMesh.lookAt(initStartPos.x, iMesh.position.y, initStartPos.z);
+            walkLimbs(iUD, 20);
+          }
+          initiator.bubbleEl.textContent = "😝 Lêu lêu chạy lẹ!";
+          target.bubbleEl.textContent = "🧼 Đi rửa mặt gấp!!";
+        }
+      } else if (inter.type === "throw_stone") {
+        const throwPos = targetStartPos.clone().add(new THREE.Vector3(-2.6, 0, 1.8));
+        if (t < 0.9) {
+          iMesh.position.lerpVectors(initStartPos, throwPos, t / 0.9);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          walkLimbs(iUD, 18);
+          initiator.bubbleEl.textContent = "🪨 Để tui lụm cục đá...";
+          initiator.bubbleEl.classList.remove("hidden");
+        } else if (t < 1.8) {
+          const k = (t - 0.9) / 0.9;
+          iMesh.position.copy(throwPos);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          zeroLimbs(iUD);
+          iUD.rightArm.rotation.x = -2.0 + k * 2.4;
+          if (propA) {
+            propA.visible = true;
+            propA.position.lerpVectors(
+              throwPos.clone().add(new THREE.Vector3(0, 1.1, 0)),
+              targetStartPos.clone().add(new THREE.Vector3(0, 1.15, 0)),
+              k
+            );
+            propA.position.y += Math.sin(k * Math.PI) * 1.6;
+            propA.rotation.x += dt * 14;
+            propA.rotation.y += dt * 10;
+          }
+          initiator.bubbleEl.textContent = "💥 NÈ ĂN ĐÁ NÈ!!";
+        } else {
+          if (propA) propA.visible = false;
+          tUD.dizzyRing.visible = true;
+          tUD.dizzyRing.rotation.y = elapsed * 8;
+          tUD.bodyPivot.rotation.y += dt * 9;
+          setFace(tUD, tUD.dizzyFaceTex);
+          if (!sameActor) {
+            iMesh.position.lerpVectors(throwPos, initStartPos, (t - 1.8) / 1.8);
+            iMesh.lookAt(initStartPos.x, iMesh.position.y, initStartPos.z);
+            walkLimbs(iUD, 20);
+          }
+          initiator.bubbleEl.textContent = "🏃 Ném xong chuồn lẹ!";
+          target.bubbleEl.textContent = "😵 CỐP!! Ai ném đá tui?!";
+          target.bubbleEl.classList.remove("hidden");
+        }
+      } else if (inter.type === "buy_milk_tea") {
+        const cartPos = new THREE.Vector3(-4.4, 0.12, 10.2);
+        const givePos = targetStartPos.clone().add(new THREE.Vector3(0.85, 0, 0.6));
+        if (t < 1.3) {
+          iMesh.position.lerpVectors(initStartPos, cartPos, t / 1.3);
+          iMesh.lookAt(cartPos.x, iMesh.position.y, cartPos.z);
+          walkLimbs(iUD, 18);
+          initiator.bubbleEl.textContent = "🧋 Chạy đi mua trà sữa nè!";
+          initiator.bubbleEl.classList.remove("hidden");
+        } else if (t < 2.6) {
+          const k = (t - 1.3) / 1.3;
+          iMesh.position.lerpVectors(cartPos, givePos, k);
+          iMesh.lookAt(givePos.x, iMesh.position.y, givePos.z);
+          walkLimbs(iUD, 16);
+          iUD.rightArm.rotation.x = -0.9;
+          if (propA) {
+            propA.visible = true;
+            propA.position.copy(iMesh.position).add(new THREE.Vector3(0, 0.95, 0));
+          }
+          initiator.bubbleEl.textContent = "🏃 Ship trà sữa full topping tới đây!";
+        } else if (t < 3.9) {
+          iMesh.position.copy(givePos);
+          iMesh.lookAt(targetStartPos.x, iMesh.position.y, targetStartPos.z);
+          zeroLimbs(iUD);
+          if (propA) {
+            propA.visible = true;
+            propA.position.copy(targetStartPos).add(new THREE.Vector3(0, 0.95, 0.35));
+          }
+          if (propB) {
+            propB.visible = true;
+            propB.position.copy(targetStartPos).add(new THREE.Vector3(0, 1.9 + Math.sin(elapsed * 8) * 0.15, 0));
+            propB.rotation.y += dt * 4;
+          }
+          tUD.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 10)) * 0.16;
+          initiator.bubbleEl.textContent = "💖 Mời bạn ly trà sữa nè!";
+          target.bubbleEl.textContent = "🥰 Yêu quá đi! Cảm ơn nhìu!!";
+          target.bubbleEl.classList.remove("hidden");
+        } else {
+          if (propA) propA.visible = false;
+          if (propB) propB.visible = false;
+          tUD.bodyPivot.position.y = 0;
+          if (!sameActor) {
+            iMesh.position.lerpVectors(givePos, initStartPos, (t - 3.9) / 0.9);
+            iMesh.lookAt(initStartPos.x, iMesh.position.y, initStartPos.z);
+            walkLimbs(iUD, 14);
+          }
+        }
+      }
+
+      if (t >= inter.duration) {
+        this.finishSocialInteraction(inter);
+        this.activeInteractions.splice(i, 1);
+      }
+    }
   }
 
   animate() {
@@ -1222,6 +1654,9 @@ export class Office3DScene {
 
     // Update Saigon Living City (2-way traffic, pedestrians, pigeons, waving guard)
     this.cityEnv?.update(dt, elapsed);
+
+    // Update 2-character social interactions
+    this.updateSocialInteractions(dt, elapsed);
 
     // Drift Cloud Shadow Gobo & Visible 3D Clouds across the sky
     if (this.cloudTex) {
@@ -1239,6 +1674,7 @@ export class Office3DScene {
     }
 
     for (const actor of this.chibiActors.values()) {
+      if (actor.inSocialAnim) continue;
       const { mesh, animState, deskPos, deskRotY, bubbleEl } = actor;
       const {
         bodyPivot,
@@ -1359,17 +1795,17 @@ export class Office3DScene {
         bodyPivot.position.y = 0;
         const idxOffset = (actor.empIndex || 0) * 1.4;
         const act = actor.logoutActivity || "coffee";
-        let cx = -14.8;
+        let cx = -16.5;
         let cz = 8.4;
-        let walkAmp = 2.6;
+        let walkAmp = 2.4;
         if (act === "vincom") {
           cx = 0;
-          cz = 39.0;
+          cz = 39.2;
           walkAmp = 5.2;
         } else if (act === "cinema") {
-          cx = -23.0;
-          cz = 8.6;
-          walkAmp = 3.0;
+          cx = -38.5;
+          cz = 39.2;
+          walkAmp = 3.2;
         } else if ((actor.empIndex || 0) % 2 === 1) {
           cx = 16.5;
           cz = 8.4;

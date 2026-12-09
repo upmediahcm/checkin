@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { createContactShadow, getSoftGlowTexture, getSoftHeadlightPoolTexture } from "./materials.js";
-import { createChibiMesh, createDetailedScooterMesh } from "./chibi.js?v=20261209_7";
+import { createChibiMesh, createDetailedScooterMesh } from "./chibi.js?v=20261209_8";
 
 /**
  * Normalizes any loaded .glb model using Box3 to targetHeight,
@@ -109,7 +109,7 @@ export class SaigonCityEnvironment {
     this.guardWaveTimer = 0;
 
     this.buildExtendedSidewalksAndInfrastructure();
-    this.buildElevatedOverpass();
+    this.buildSurroundingCityBlocks();
     this.buildUpMediaExteriorAndParking();
     this.buildHighlandsCoffee();
     this.buildTrungNguyenLegend();
@@ -255,31 +255,33 @@ export class SaigonCityEnvironment {
   }
 
   buildExtendedSidewalksAndInfrastructure() {
-    // Opposite sidewalk across the 28m grand boulevard (z = 39.8, extended 72m)
-    const oppWalk = new THREE.Mesh(
-      new THREE.BoxGeometry(72, 0.14, 3.6),
-      new THREE.MeshStandardMaterial({ color: 0xd8dce2, roughness: 0.72 })
-    );
-    oppWalk.position.set(0, 0.03, 39.8);
-    oppWalk.receiveShadow = true;
-    this.root.add(oppWalk);
+    // Opposite sidewalk across the 28m grand boulevard split cleanly at cross-roads (x = -32..-22, +22..+32)
+    const oppSidewalkMat = new THREE.MeshStandardMaterial({ color: 0xd8dce2, roughness: 0.72 });
+    for (const [sx, sw] of [[-44, 24], [0, 44], [44, 24]]) {
+      const oppWalk = new THREE.Mesh(new THREE.BoxGeometry(sw, 0.14, 3.6), oppSidewalkMat);
+      oppWalk.position.set(sx, 0.03, 39.8);
+      oppWalk.receiveShadow = true;
+      this.root.add(oppWalk);
+    }
 
-    // Striped Black-and-White Beveled Curbs (InstancedMesh)
+    // Striped Black-and-White Beveled Curbs (InstancedMesh) avoiding cross-roads
     const curbGeo = new THREE.BoxGeometry(1.15, 0.16, 0.24);
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.7 });
     const blackMat = new THREE.MeshStandardMaterial({ color: 0x22262e, roughness: 0.7 });
-    const whiteCurbs = new THREE.InstancedMesh(curbGeo, whiteMat, 30);
-    const blackCurbs = new THREE.InstancedMesh(curbGeo, blackMat, 30);
+    const whiteCurbs = new THREE.InstancedMesh(curbGeo, whiteMat, 60);
+    const blackCurbs = new THREE.InstancedMesh(curbGeo, blackMat, 60);
     const dummy = new THREE.Object3D();
     let wi = 0;
     let bi = 0;
 
     for (const cz of [10.05, 38.05]) {
-      for (let i = 0; i < 24; i++) {
-        dummy.position.set(-13.8 + i * 1.2, 0.08, cz);
+      for (let i = 0; i < 42; i++) {
+        const cx = -20.4 + i * 1.0;
+        if (Math.abs(Math.abs(cx) - 27) < 5.3) continue;
+        dummy.position.set(cx, 0.08, cz);
         dummy.updateMatrix();
-        if (i % 2 === 0 && wi < 30) whiteCurbs.setMatrixAt(wi++, dummy.matrix);
-        else if (bi < 30) blackCurbs.setMatrixAt(bi++, dummy.matrix);
+        if (i % 2 === 0 && wi < 60) whiteCurbs.setMatrixAt(wi++, dummy.matrix);
+        else if (bi < 60) blackCurbs.setMatrixAt(bi++, dummy.matrix);
       }
     }
     whiteCurbs.count = wi;
@@ -354,112 +356,194 @@ export class SaigonCityEnvironment {
   }
 
   buildSurroundingCityBlocks() {
-    // Vibrant Multi-Colored Apartments & Shophouses of Varied Heights (No dull gray boxes!)
+    // Vibrant Multi-Colored Apartments & Shophouses with Sharp 512x512 Architectural PBR Facades
     const palette = [
-      { wall: 0xff8787, trim: 0xffe3e3, awning: 0xe03131 }, // Coral Shophouse
-      { wall: 0x74c0fc, trim: 0xe7f5ff, awning: 0x1971c2 }, // Sky Blue Apartment
-      { wall: 0xffd43b, trim: 0xfff9db, awning: 0xf08c00 }, // Sunny Yellow Townhouse
-      { wall: 0x63e6be, trim: 0xe6fcf5, awning: 0x099268 }, // Mint Green Tower
-      { wall: 0xb197fc, trim: 0xf3f0ff, awning: 0x6741d9 }, // Lavender Condo
-      { wall: 0xffa94d, trim: 0xfff4e6, awning: 0xd9480f }  // Terracotta Residence
+      { wallHex: "#ff8787", wall: 0xff8787, trim: 0xffe3e3, awning: 0xe03131, accent: "#c92a2a" },
+      { wallHex: "#74c0fc", wall: 0x74c0fc, trim: 0xe7f5ff, awning: 0x1971c2, accent: "#1864ab" },
+      { wallHex: "#ffd43b", wall: 0xffd43b, trim: 0xfff9db, awning: 0xf08c00, accent: "#e67700" },
+      { wallHex: "#63e6be", wall: 0x63e6be, trim: 0xe6fcf5, awning: 0x099268, accent: "#087f5b" },
+      { wallHex: "#b197fc", wall: 0xb197fc, trim: 0xf3f0ff, awning: 0x6741d9, accent: "#5f3dc4" },
+      { wallHex: "#ffa94d", wall: 0xffa94d, trim: 0xfff4e6, awning: 0xd9480f, accent: "#d9480f" },
+      { wallHex: "#f8f9fa", wall: 0xf8f9fa, trim: 0xdee2e6, awning: 0x334155, accent: "#475569" }
     ];
 
-    const winTex = (() => {
+    const makeFacadeTexture = (style) => {
       const c = document.createElement("canvas");
-      c.width = 128;
-      c.height = 128;
+      c.width = 512;
+      c.height = 512;
       const ctx = c.getContext("2d");
-      ctx.fillStyle = "#1e3a5f";
-      ctx.fillRect(0, 0, 128, 128);
-      for (let r = 0; r < 2; r++) {
-        for (let col = 0; col < 2; col++) {
-          ctx.fillStyle = (r + col) % 2 === 0 ? "#ffe066" : "#74c0fc";
-          ctx.fillRect(10 + col * 60, 12 + r * 58, 46, 44);
+
+      ctx.fillStyle = style.wallHex;
+      ctx.fillRect(0, 0, 512, 512);
+      for (let i = 0; i < 1600; i++) {
+        ctx.fillStyle = i % 2 === 0 ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.05)";
+        ctx.fillRect((i * 73) % 512, (i * 137) % 512, 6, 3);
+      }
+
+      const rows = 4;
+      const cols = 4;
+      const cellW = 512 / cols;
+      const cellH = 512 / rows;
+      for (let r = 0; r < rows; r++) {
+        const y0 = r * cellH;
+        ctx.fillStyle = "rgba(0,0,0,0.14)";
+        ctx.fillRect(0, y0, 512, 6);
+        ctx.fillStyle = "rgba(255,255,255,0.22)";
+        ctx.fillRect(0, y0 + 6, 512, 4);
+
+        for (let col = 0; col < cols; col++) {
+          const x0 = col * cellW;
+          const wx = x0 + 18;
+          const wy = y0 + 20;
+          const ww = cellW - 36;
+          const wh = cellH - 38;
+
+          ctx.fillStyle = "#1e293b";
+          ctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
+
+          const lit = (r * 3 + col) % 3 !== 0;
+          const grad = ctx.createLinearGradient(wx, wy, wx + ww, wy + wh);
+          if (lit) {
+            grad.addColorStop(0, "#fff3bf");
+            grad.addColorStop(0.55, "#ffd43b");
+            grad.addColorStop(1, "#74c0fc");
+          } else {
+            grad.addColorStop(0, "#38bdf8");
+            grad.addColorStop(0.6, "#1e3a5f");
+            grad.addColorStop(1, "#0f172a");
+          }
+          ctx.fillStyle = grad;
+          ctx.fillRect(wx, wy, ww, wh);
+
+          ctx.fillStyle = "#e2e8f0";
+          ctx.fillRect(wx + ww / 2 - 2, wy, 4, wh);
+          ctx.fillRect(wx, wy + wh * 0.45, ww, 3);
+
+          ctx.fillStyle = style.accent;
+          ctx.fillRect(wx - 6, wy + wh + 2, ww + 12, 6);
         }
       }
-      const t = new THREE.CanvasTexture(c);
-      t.colorSpace = THREE.SRGBColorSpace;
-      t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      return t;
-    })();
 
-    const winMat = new THREE.MeshStandardMaterial({
-      map: winTex,
-      emissive: 0xfff3bf,
-      emissiveMap: winTex,
-      emissiveIntensity: 0.35,
-      roughness: 0.15
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = 8;
+      return tex;
+    };
+
+    const facadeMats = palette.map((st) => {
+      const map = makeFacadeTexture(st);
+      return new THREE.MeshStandardMaterial({
+        map,
+        roughness: 0.42,
+        metalness: 0.12
+      });
     });
 
-    const addVibrantBuilding = (x, z, w, h, d, style) => {
+    const glassLobbyMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbae6fd,
+      transparent: true,
+      opacity: 0.55,
+      roughness: 0.08,
+      clearcoat: 1.0
+    });
+    const tankMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.75, roughness: 0.25 });
+
+    const addVibrantBuilding = (x, z, w, h, d, styleIdx) => {
+      const style = palette[styleIdx % palette.length];
+      const fMat = facadeMats[styleIdx % facadeMats.length].clone();
+      fMat.map = fMat.map.clone();
+      fMat.map.needsUpdate = true;
+      fMat.map.repeat.set(Math.max(1, Math.round(w / 5)), Math.max(1, Math.round(h / 7)));
+
       const grp = new THREE.Group();
       grp.position.set(x, 0, z);
 
-      const body = new THREE.Mesh(
-        new THREE.BoxGeometry(w, h, d),
-        new THREE.MeshStandardMaterial({ color: style.wall, roughness: 0.65 })
-      );
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), fMat);
       body.position.y = h / 2;
       body.castShadow = true;
       body.receiveShadow = true;
       grp.add(body);
 
-      // Rooftop terrace trim + colorful parapet + water tank
-      const roof = new THREE.Mesh(
-        new THREE.BoxGeometry(w + 0.35, 0.3, d + 0.35),
-        new THREE.MeshStandardMaterial({ color: style.trim, roughness: 0.5 })
-      );
-      roof.position.y = h + 0.15;
-      grp.add(roof);
+      const lobby = new THREE.Mesh(new THREE.BoxGeometry(w * 0.82, 2.0, d + 0.12), glassLobbyMat);
+      lobby.position.y = 1.05;
+      grp.add(lobby);
 
-      // Ground-floor awning
       const awning = new THREE.Mesh(
-        new THREE.BoxGeometry(w * 0.85, 0.15, 0.9),
-        new THREE.MeshStandardMaterial({ color: style.awning, roughness: 0.5 })
+        new THREE.BoxGeometry(w * 0.88, 0.16, 0.85),
+        new THREE.MeshStandardMaterial({ color: style.awning, roughness: 0.45 })
       );
-      awning.position.set(0, 1.9, d / 2 + 0.35);
+      awning.position.set(0, 2.2, d / 2 + 0.35);
       awning.rotation.x = 0.2;
       grp.add(awning);
 
-      // Floor window bands + balconies
-      const floors = Math.max(2, Math.floor(h / 2.2));
+      const floors = Math.max(2, Math.floor(h / 2.6));
+      const trimMat = new THREE.MeshStandardMaterial({ color: style.trim, roughness: 0.5 });
       for (let f = 1; f < floors; f++) {
-        const band = new THREE.Mesh(new THREE.BoxGeometry(w + 0.06, 0.85, d + 0.06), winMat);
-        band.position.y = f * 2.15;
-        grp.add(band);
-
         if (f % 2 === 1) {
-          const balc = new THREE.Mesh(
-            new THREE.BoxGeometry(w * 0.7, 0.12, d + 0.45),
-            new THREE.MeshStandardMaterial({ color: style.trim, roughness: 0.6 })
-          );
-          balc.position.y = f * 2.15 - 0.5;
+          const balc = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 0.14, d + 0.42), trimMat);
+          balc.position.y = f * 2.55;
+          balc.castShadow = true;
           grp.add(balc);
         }
       }
 
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(w + 0.35, 0.32, d + 0.35), trimMat);
+      roof.position.y = h + 0.16;
+      grp.add(roof);
+
+      const penthouse = new THREE.Mesh(
+        new THREE.BoxGeometry(w * 0.35, 1.1, d * 0.35),
+        new THREE.MeshStandardMaterial({ color: style.wall, roughness: 0.6 })
+      );
+      penthouse.position.set(-w * 0.18, h + 0.7, -d * 0.15);
+      grp.add(penthouse);
+
+      const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 12), tankMat);
+      tank.rotation.z = Math.PI / 2;
+      tank.position.set(w * 0.22, h + 0.75, d * 0.15);
+      grp.add(tank);
+
       this.outerBuildingsGroup.add(grp);
     };
 
+    // Restored Near-Company & Mid-City Buildings — ALL strictly on grass/sidewalk blocks, NEVER on roads!
     const blocks = [
-      // Pushed far back so UP MEDIA & 10 o'clock Mega YouTube Screen have an unobstructed view
-      [-44, -4, 8, 12.5, 8, palette[1]],
-      [-39, 4, 7.5, 7.0, 7, palette[2]],
-      [-39, 44, 8.5, 14.5, 8, palette[0]],
-      [39, -10, 8, 13.5, 8, palette[3]],
-      [39, 4, 7.5, 6.2, 7, palette[5]],
-      [39, 44, 8.5, 15.0, 8, palette[4]],
-      // Behind UP MEDIA (distant skyline backdrop)
-      [-17, -25, 8.5, 11.5, 7, palette[4]],
-      [-3, -26, 10, 15.5, 7.5, palette[1]],
-      [12, -25, 8.5, 9.5, 7, palette[3]],
-      // Far across the 28m boulevard
-      [-21, 50, 9, 11.0, 7, palette[5]],
-      [-1, 51, 11, 15.0, 7.5, palette[2]],
-      [19, 50, 9, 12.0, 7, palette[0]]
+      // Near-company backdrop right behind UP MEDIA (z = -17..-30, x = [-19..19])
+      [-16.5, -17.5, 7.5, 10.5, 6.5, 4],
+      [-5.5, -18.5, 8.5, 14.5, 7.0, 1],
+      [6.5, -18.5, 8.5, 12.0, 7.0, 3],
+      [17.0, -17.0, 7.0, 9.5, 6.5, 5],
+      [-12.0, -29.0, 9.0, 16.5, 7.5, 0],
+      [2.0, -30.0, 10.5, 19.0, 8.0, 6],
+      [15.5, -28.5, 8.5, 13.5, 7.5, 2],
+
+      // West grass block (x <= -36, safely west of -32 cross-road)
+      [-54.5, 4.4, 7.2, 11.0, 6.8, 2],
+      [-50.5, -10.5, 7.5, 13.5, 7.0, 1],
+      [-39.0, -22.5, 8.0, 12.0, 7.0, 5],
+      [-51.0, -23.0, 8.5, 16.0, 7.5, 4],
+      [-50.5, 43.2, 8.0, 14.0, 7.5, 0],
+      [-39.5, 55.5, 8.5, 15.5, 7.5, 3],
+      [-52.0, 56.0, 9.0, 18.0, 8.0, 1],
+
+      // East grass block (x >= +36, safely east of +32 cross-road)
+      [55.0, 4.4, 7.2, 11.5, 6.8, 0],
+      [39.0, -10.0, 7.5, 10.0, 6.8, 3],
+      [49.5, -11.5, 8.0, 14.5, 7.2, 6],
+      [40.0, -23.5, 8.0, 13.0, 7.0, 2],
+      [52.0, -24.0, 8.5, 17.0, 7.5, 4],
+      [47.5, 43.2, 8.0, 13.5, 7.5, 5],
+      [39.0, 55.5, 8.5, 16.0, 7.5, 1],
+      [51.5, 56.0, 9.0, 19.0, 8.0, 6],
+
+      // South grass block behind Vincom / Fashion / Bookstore (z = 56..66, x = [-19..19])
+      [-15.5, 56.5, 8.5, 14.0, 7.5, 5],
+      [0.0, 59.5, 11.5, 19.5, 8.5, 1],
+      [15.5, 56.5, 8.5, 13.5, 7.5, 0]
     ];
-    for (const [bx, bz, bw, bh, bd, st] of blocks) {
-      addVibrantBuilding(bx, bz, bw, bh, bd, st);
+    for (const [bx, bz, bw, bh, bd, stIdx] of blocks) {
+      addVibrantBuilding(bx, bz, bw, bh, bd, stIdx);
     }
 
     // Distant Avenue Trees (InstancedMesh)
@@ -489,29 +573,60 @@ export class SaigonCityEnvironment {
   }
 
   buildDistantSkyline() {
-    // Tall Modern Blue-Green Glass Skyscrapers (Vinhomes/Landmark style) + Colorful Horizon Towers
+    // Crisp Curtain-Wall Glass Skyscrapers (Landmark 81 / Saigon Skyline style) along the outer horizon
+    const skyTex = (() => {
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 512;
+      const ctx = c.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 0, 0, 512);
+      grad.addColorStop(0, "#1e3a8a");
+      grad.addColorStop(0.5, "#0f172a");
+      grad.addColorStop(1, "#1e293b");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 512);
+
+      for (let y = 8; y < 512; y += 20) {
+        ctx.fillStyle = "rgba(148,163,184,0.35)";
+        ctx.fillRect(0, y - 3, 256, 3);
+        for (let x = 8; x < 256; x += 24) {
+          const lit = ((x * 7 + y * 13) % 5) !== 0;
+          ctx.fillStyle = lit ? "rgba(254, 240, 138, 0.85)" : "rgba(56, 189, 248, 0.55)";
+          ctx.fillRect(x, y, 16, 13);
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(2, 3);
+      return t;
+    })();
+
     const towerGeo = new THREE.BoxGeometry(1, 1, 1);
     const glassSkyMat = new THREE.MeshPhysicalMaterial({
-      color: 0x3b82f6,
-      roughness: 0.15,
+      map: skyTex,
+      emissive: 0x38bdf8,
+      emissiveMap: skyTex,
+      emissiveIntensity: 0.25,
+      roughness: 0.14,
       metalness: 0.45,
-      clearcoat: 0.8
+      clearcoat: 0.85
     });
-    const count = 48;
+    const count = 64;
     const skyline = new THREE.InstancedMesh(towerGeo, glassSkyMat, count);
     const dummy = new THREE.Object3D();
     const color = new THREE.Color();
-    const skyColors = [0x38bdf8, 0x2dd4bf, 0x60a5fa, 0x818cf8, 0xfde047, 0xfda4af, 0xa7f3d0, 0x93c5fd];
+    const skyColors = [0xffffff, 0xe0f2fe, 0xcffafe, 0xddd6fe, 0xfef08a, 0xfecdd3];
 
     let idx = 0;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2;
-      const dist = 60 + (i % 4) * 8.0;
+      const dist = 64 + (i % 4) * 9.0;
       const bx = Math.cos(angle) * dist;
       const bz = Math.sin(angle) * dist + 14;
-      const bw = 5.5 + (i % 3) * 2.2;
-      const bh = 12 + ((i * 7) % 20);
-      const bd = 5.5 + ((i + 1) % 3) * 2.0;
+      const bw = 6.0 + (i % 3) * 2.4;
+      const bh = 16 + ((i * 7) % 24);
+      const bd = 6.0 + ((i + 1) % 3) * 2.2;
 
       dummy.position.set(bx, bh / 2, bz);
       dummy.scale.set(bw, bh, bd);
@@ -623,8 +738,8 @@ export class SaigonCityEnvironment {
 
   buildHighlandsCoffee() {
     const grp = new THREE.Group();
-    // Placed right beside UP MEDIA on the left, facing +Z toward the street & camera!
-    grp.position.set(-14.8, 0.1, 4.4);
+    // Placed on left grass/sidewalk block next to UP MEDIA (safely east of -22 cross-road)
+    grp.position.set(-16.5, 0.1, 4.4);
     grp.rotation.y = Math.PI;
 
     const burgundyMat = new THREE.MeshStandardMaterial({ color: 0x7f1d1d, roughness: 0.42, metalness: 0.25 });
@@ -719,8 +834,8 @@ export class SaigonCityEnvironment {
 
   buildTrungNguyenLegend() {
     const grp = new THREE.Group();
-    // Placed right beside UP MEDIA on the right, facing +Z toward the street & camera!
-    grp.position.set(18.2, 0.1, 4.4);
+    // Placed on right grass/sidewalk block next to UP MEDIA (safely west of +22 cross-road)
+    grp.position.set(16.5, 0.1, 4.4);
     grp.rotation.y = Math.PI;
 
     // 512x512 Classical European Cream Stone & Molding Texture
@@ -873,7 +988,8 @@ export class SaigonCityEnvironment {
   // 1. PETROLIMEX GAS STATION (matching Photo 1: white/blue/orange canopy, flags, pump islands, truck)
   buildPetrolimexStation() {
     const grp = new THREE.Group();
-    grp.position.set(-22.5, 0.1, -7.8);
+    // Placed on West grass block behind GS25/MB Bank, completely off cross-roads
+    grp.position.set(-41.0, 0.1, -10.5);
 
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.85 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
@@ -961,7 +1077,8 @@ export class SaigonCityEnvironment {
   // 2. TOUS les JOURS BAKERY & CAFE (matching Photo 2: forest-green fascia, gold trim, glass interior)
   buildTousLesJours() {
     const grp = new THREE.Group();
-    grp.position.set(26.5, 0.1, 4.4);
+    // Placed on East grass block across the +27 cross-road (safely east of +32)
+    grp.position.set(37.5, 0.1, 4.4);
     grp.rotation.y = Math.PI;
 
     const greenMat = new THREE.MeshStandardMaterial({ color: 0x1f473e, roughness: 0.45 });
@@ -1024,7 +1141,8 @@ export class SaigonCityEnvironment {
   // 3. MB BANK (matching Photo 3: diagonal white truss, cyan glass curtain wall, red star + blue MB canopy)
   buildMBBank() {
     const grp = new THREE.Group();
-    grp.position.set(-31.8, 0.1, 4.4);
+    // Placed on West grass block (safely west of -32 cross-road)
+    grp.position.set(-46.0, 0.1, 4.4);
     grp.rotation.y = Math.PI;
 
     const whiteTrussMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.25 });
@@ -1157,16 +1275,16 @@ export class SaigonCityEnvironment {
       this.outerBuildingsGroup.add(grp);
     };
 
-    // One GS25 on each street around UP MEDIA!
-    createGS25Base(-23.0, 4.4, Math.PI, "A");    // Left street (Photo 4)
-    createGS25Base(34.5, 4.4, Math.PI, "B");     // Right street (Photo 5)
-    createGS25Base(30.5, 41.8, 0, "C");          // Opposite boulevard corner (Photo 6)
+    // One GS25 on each grass/sidewalk block around UP MEDIA (never on roads!)
+    createGS25Base(-36.5, 4.4, Math.PI, "A");    // West street corner (Photo 4)
+    createGS25Base(46.5, 4.4, Math.PI, "B");     // East street corner (Photo 5)
+    createGS25Base(37.5, 43.2, 0, "C");          // Opposite East boulevard corner (Photo 6)
   }
 
   // 5. VINCOM CENTER (Grand Luxury Glass Shopping Mall across the boulevard)
   buildVincomCenter() {
     const grp = new THREE.Group();
-    grp.position.set(0, 0.1, 43.2);
+    grp.position.set(0, 0.1, 44.5);
 
     const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.25, metalness: 0.15 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.2, clearcoat: 1.0 });
@@ -1208,7 +1326,7 @@ export class SaigonCityEnvironment {
   // 6. LUXURY GLASS FASHION BOUTIQUE
   buildFashionBoutique() {
     const grp = new THREE.Group();
-    grp.position.set(-15.5, 0.1, 41.8);
+    grp.position.set(-16.0, 0.1, 43.2);
 
     const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.5 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xfef2f2, transparent: true, opacity: 0.32, roughness: 0.05, clearcoat: 1.0 });
@@ -1247,7 +1365,7 @@ export class SaigonCityEnvironment {
   // 7. MODERN GLASS BOOKSTORE (NHÀ SÁCH)
   buildBookstore() {
     const grp = new THREE.Group();
-    grp.position.set(15.5, 0.1, 41.8);
+    grp.position.set(16.0, 0.1, 43.2);
 
     const oakMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.55 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.34, roughness: 0.06, clearcoat: 1.0 });
@@ -1286,7 +1404,7 @@ export class SaigonCityEnvironment {
   // 8. ENTERTAINMENT & CINEMA ZONE (KHU VUI CHƠI GIẢI TRÍ)
   buildEntertainmentZone() {
     const grp = new THREE.Group();
-    grp.position.set(-30.5, 0.1, 41.8);
+    grp.position.set(-38.5, 0.1, 43.2);
 
     const darkNeonMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.35, metalness: 0.4 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xe9d5ff, transparent: true, opacity: 0.38, roughness: 0.06, clearcoat: 1.0 });

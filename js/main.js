@@ -1,6 +1,6 @@
-import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_7";
-import { Office3DScene } from "./office3d.js?v=20261209_7";
-import { UIController, showToast } from "./ui.js?v=20261209_7";
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_8";
+import { Office3DScene } from "./office3d.js?v=20261209_8";
+import { UIController, showToast } from "./ui.js?v=20261209_8";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 
@@ -33,6 +33,9 @@ class App {
       {
         onInteract: (type) => {
           if (this.currentUser) this.ui.openModal(type);
+        },
+        onChibiClick: (empId, clientX, clientY) => {
+          if (this.currentUser) this.openChibiActionMenu(empId, clientX, clientY);
         },
         onBuildClick: (gx, gz) => this.handleBuildClick(gx, gz)
       }
@@ -138,6 +141,8 @@ class App {
     });
 
     document.getElementById("btn-logout").addEventListener("click", () => this.logout());
+
+    this.bindChibiActionMenu();
 
     document.querySelectorAll("[data-open-modal]").forEach((btn) => {
       btn.addEventListener("click", () => this.ui.openModal(btn.dataset.openModal));
@@ -483,6 +488,70 @@ class App {
     } else {
       showToast("Chấm công đúng giờ! Công chúa tung tăng vào bàn làm việc! ✨", "success");
     }
+  }
+
+  bindChibiActionMenu() {
+    const menu = document.getElementById("chibi-action-menu");
+    const closeBtn = document.getElementById("chibi-action-close");
+    if (!menu) return;
+
+    closeBtn?.addEventListener("click", () => this.closeChibiActionMenu());
+
+    menu.querySelectorAll("[data-social-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const action = btn.dataset.socialAction;
+        const targetId = menu.dataset.targetEmpId;
+        this.closeChibiActionMenu();
+        if (!targetId) return;
+
+        // If user clicked someone else, currentUser performs the action on them.
+        // If user clicked themselves, pick another colleague to perform the action on them!
+        const allIds = store.state.employees.map((e) => e.id).filter((id) => id !== targetId);
+        let initiatorId = this.currentUser?.id;
+        if (!initiatorId || initiatorId === targetId) {
+          initiatorId = allIds[Math.floor(Math.random() * allIds.length)] || targetId;
+        }
+        this.scene3d.triggerSocialAction(initiatorId, targetId, action);
+        soundManager.playClick?.();
+      });
+    });
+
+    document.addEventListener("pointerdown", (e) => {
+      if (!menu.classList.contains("hidden") && !menu.contains(e.target)) {
+        // Delay slightly so canvas click handler can open/replace cleanly
+        setTimeout(() => {
+          if (!menu.dataset.justOpened) this.closeChibiActionMenu();
+        }, 0);
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") this.closeChibiActionMenu();
+    });
+  }
+
+  openChibiActionMenu(empId, clientX, clientY) {
+    const menu = document.getElementById("chibi-action-menu");
+    const titleEl = document.getElementById("chibi-action-target");
+    if (!menu) return;
+    const emp = store.state.employees.find((e) => e.id === empId);
+    menu.dataset.targetEmpId = empId;
+    menu.dataset.justOpened = "1";
+    setTimeout(() => delete menu.dataset.justOpened, 80);
+
+    if (titleEl) {
+      titleEl.textContent = `🎯 ${emp ? emp.name : "Nhân vật"}`;
+    }
+    menu.classList.remove("hidden");
+    const w = 220;
+    const h = 235;
+    const left = Math.min(Math.max(12, clientX + 10), window.innerWidth - w - 12);
+    const top = Math.min(Math.max(12, clientY + 10), window.innerHeight - h - 12);
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+  }
+
+  closeChibiActionMenu() {
+    document.getElementById("chibi-action-menu")?.classList.add("hidden");
   }
 }
 
