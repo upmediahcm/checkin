@@ -137,15 +137,17 @@
         <button class="build-tool active" data-build-tool="floor">🟩 Thêm ô sàn</button>
         <button class="build-tool" data-build-tool="wall">🧱 Đặt vách ngăn</button>
         <button class="build-tool" data-build-tool="desk">🪑 Đặt bàn + ghế</button>
-        <button class="build-tool" data-build-tool="erase">🗑️ Xóa ô mở rộng</button>
+        <button class="build-tool" data-build-tool="rotate">🔄 Xoay bàn/vách</button>
+        <button class="build-tool" data-build-tool="erase">🗑️ Xóa (gốc &amp; mới)</button>
       </div>
       <div class="build-options">
         <label>Phòng ban cho vách/bàn:
           <select id="build-dept-select"></select>
         </label>
+        <button id="btn-build-rotate" class="btn btn-sm btn-secondary" title="Xoay hướng 4 chiều (phím R)">🧭 Hướng đặt: <span id="build-rot-label">0° (Nhìn lên)</span></button>
         <button id="btn-add-dept-quick" class="btn btn-sm btn-primary">+ Thêm phòng mới</button>
       </div>
-      <div class="build-tip">Click lên lưới 3D xung quanh văn phòng để đặt hoặc xóa. Tọa độ tự động lưu vào database!</div>
+      <div class="build-tip">Click lên lưới 3D để đặt, xoay 4 chiều (hoặc nhấn phím R) hoặc xóa cả bàn/vách ngăn gốc!</div>
     </div>
   </div>
 
