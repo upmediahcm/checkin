@@ -684,7 +684,7 @@ export class UIController {
     this.modalTitle.textContent = `🌟 Quản Lý Phòng Ban — ${dept?.name || ""}`;
 
     const team = store.state.employees.filter((e) => e.deptId === user.deptId);
-    const deptTasks = store.state.tasks.filter((t) => t.deptId === user.deptId);
+    const deptTasks = store.state.tasks.filter((t) => t.deptId === user.deptId || t.assignedBy === user.id);
 
     const tabs = `
       <div class="tabs-nav">
@@ -715,11 +715,16 @@ export class UIController {
     } else if (this.managerTab === "assign") {
       body = `
         <form id="manager-assign-form" class="card-box">
-          <h3>Giao việc mới cho nhân viên phòng</h3>
+          <h3>Giao việc mới cho nhân viên (cùng hoặc khác phòng ban)</h3>
           <div class="form-group">
             <label>Giao cho nhân viên</label>
             <select name="assignedTo" required>
-              ${team.map((e) => `<option value="${e.id}">${escapeHtml(e.name)} (${e.code})</option>`).join("")}
+              ${store.state.employees
+                .map((e) => {
+                  const empDept = store.state.departments.find((d) => d.id === e.deptId);
+                  return `<option value="${e.id}">${escapeHtml(e.name)} (${escapeHtml(e.code)} • ${escapeHtml(empDept?.name || "-")})</option>`;
+                })
+                .join("")}
             </select>
           </div>
           <div class="form-group">
@@ -778,6 +783,7 @@ export class UIController {
     if (form) {
       form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const targetEmp = store.state.employees.find((x) => x.id === form.assignedTo.value);
         await store.commit((s) => {
           s.tasks.unshift({
             id: `task_${Date.now()}`,
@@ -785,7 +791,7 @@ export class UIController {
             description: form.description.value.trim(),
             assignedTo: form.assignedTo.value,
             assignedBy: user.id,
-            deptId: user.deptId,
+            deptId: targetEmp?.deptId || user.deptId,
             deadline: form.deadline.value,
             status: "pending",
             reportNote: "",

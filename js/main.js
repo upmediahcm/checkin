@@ -1,6 +1,6 @@
 import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js";
 import { Office3DScene } from "./office3d.js";
-import { UIController, showToast } from "./ui.js?v=20261209_3";
+import { UIController, showToast } from "./ui.js?v=20261209_4";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 
@@ -11,6 +11,7 @@ class App {
     this.lastRealCoords = null;
     this.buildTool = "floor";
     this.buildRotDeg = 0;
+    this.movingDeskId = null;
     this.scene3d = null;
     this.ui = null;
     this.hudAutoHideTimer = null;
@@ -178,12 +179,14 @@ class App {
     });
 
     document.getElementById("btn-exit-build").addEventListener("click", () => {
+      this.movingDeskId = null;
       this.scene3d.setBuildMode(false);
       buildBar.classList.add("hidden");
     });
 
     document.querySelectorAll(".build-tool").forEach((btn) => {
       btn.addEventListener("click", () => {
+        this.movingDeskId = null;
         document.querySelectorAll(".build-tool").forEach((x) => x.classList.remove("active"));
         btn.classList.add("active");
         this.buildTool = btn.dataset.buildTool;
@@ -236,6 +239,36 @@ class App {
   async handleBuildClick(gx, gz) {
     const deptId = document.getElementById("build-dept-select").value || "media";
     const rotY = (this.buildRotDeg * Math.PI) / 180;
+
+    if (this.buildTool === "move") {
+      const desks = store.state.officeLayout?.desks || [];
+      if (!this.movingDeskId) {
+        const picked = desks.find((d) => Math.abs(d.gx - gx) < 1.1 && Math.abs(d.gz - gz) < 1.1);
+        if (!picked) {
+          soundManager.playError();
+          showToast("Hãy click vào một bàn làm việc để chọn di chuyển!", "warn");
+          return;
+        }
+        this.movingDeskId = picked.id;
+        soundManager.playClick();
+        showToast(`Đã chọn bàn ${picked.id}! Click vào ô lưới mới để đặt bàn.`, "info");
+        return;
+      } else {
+        const movingId = this.movingDeskId;
+        this.movingDeskId = null;
+        await store.commit((s) => {
+          const target = (s.officeLayout?.desks || []).find((d) => d.id === movingId);
+          if (target) {
+            target.gx = gx;
+            target.gz = gz;
+          }
+        });
+        showToast("Đã di chuyển bàn làm việc tới vị trí mới!", "success");
+        soundManager.playActionSuccess();
+        return;
+      }
+    }
+
     await store.commit((s) => {
       const layout = s.officeLayout;
       layout.extraFloors = layout.extraFloors || [];
