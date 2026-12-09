@@ -59,6 +59,18 @@ html, body {
   50% { transform: scale(1.25); box-shadow: 0 0 0 6px rgba(32, 201, 151, 0); opacity: 0.55; }
 }
 
+@keyframes taskAssigneeBlink {
+  0%, 100% { color: #16a34a; text-shadow: 0 0 8px rgba(34, 197, 94, 0.55); opacity: 1; }
+  50% { color: #22c55e; text-shadow: 0 0 14px rgba(34, 197, 94, 0.9); opacity: 0.55; }
+}
+
+.task-assignee-blink {
+  display: inline-block;
+  font-weight: 900;
+  color: #16a34a;
+  animation: taskAssigneeBlink 1.1s ease-in-out infinite;
+}
+
 .chibi-nameplate {
   position: absolute;
   transform: translate(-50%, -100%);
