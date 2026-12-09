@@ -1,6 +1,6 @@
-import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_5";
-import { Office3DScene } from "./office3d.js?v=20261209_5";
-import { UIController, showToast } from "./ui.js?v=20261209_5";
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_6";
+import { Office3DScene } from "./office3d.js?v=20261209_6";
+import { UIController, showToast } from "./ui.js?v=20261209_6";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 

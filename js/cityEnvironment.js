@@ -109,7 +109,6 @@ export class SaigonCityEnvironment {
     this.guardWaveTimer = 0;
 
     this.buildExtendedSidewalksAndInfrastructure();
-    this.buildDistantSkyline();
     this.buildElevatedOverpass();
     this.buildUpMediaExteriorAndParking();
     this.buildHighlandsCoffee();
@@ -874,7 +873,7 @@ export class SaigonCityEnvironment {
   // 1. PETROLIMEX GAS STATION (matching Photo 1: white/blue/orange canopy, flags, pump islands, truck)
   buildPetrolimexStation() {
     const grp = new THREE.Group();
-    grp.position.set(-36.5, 0.1, -10.5);
+    grp.position.set(-22.5, 0.1, -7.8);
 
     const concreteMat = new THREE.MeshStandardMaterial({ color: 0xd8dee6, roughness: 0.85 });
     const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
@@ -962,7 +961,7 @@ export class SaigonCityEnvironment {
   // 2. TOUS les JOURS BAKERY & CAFE (matching Photo 2: forest-green fascia, gold trim, glass interior)
   buildTousLesJours() {
     const grp = new THREE.Group();
-    grp.position.set(36.5, 0.1, 4.4);
+    grp.position.set(26.5, 0.1, 4.4);
     grp.rotation.y = Math.PI;
 
     const greenMat = new THREE.MeshStandardMaterial({ color: 0x1f473e, roughness: 0.45 });
@@ -1025,7 +1024,7 @@ export class SaigonCityEnvironment {
   // 3. MB BANK (matching Photo 3: diagonal white truss, cyan glass curtain wall, red star + blue MB canopy)
   buildMBBank() {
     const grp = new THREE.Group();
-    grp.position.set(-36.5, 0.1, 4.4);
+    grp.position.set(-31.8, 0.1, 4.4);
     grp.rotation.y = Math.PI;
 
     const whiteTrussMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3, metalness: 0.25 });
@@ -1159,15 +1158,15 @@ export class SaigonCityEnvironment {
     };
 
     // One GS25 on each street around UP MEDIA!
-    createGS25Base(-23.5, 4.4, Math.PI, "A");    // Left street (Photo 4)
-    createGS25Base(36.5, -10.5, Math.PI, "B");   // Right street (Photo 5)
-    createGS25Base(36.5, 44.5, 0, "C");          // Opposite boulevard corner (Photo 6)
+    createGS25Base(-23.0, 4.4, Math.PI, "A");    // Left street (Photo 4)
+    createGS25Base(34.5, 4.4, Math.PI, "B");     // Right street (Photo 5)
+    createGS25Base(30.5, 41.8, 0, "C");          // Opposite boulevard corner (Photo 6)
   }
 
   // 5. VINCOM CENTER (Grand Luxury Glass Shopping Mall across the boulevard)
   buildVincomCenter() {
     const grp = new THREE.Group();
-    grp.position.set(0, 0.1, 46.5);
+    grp.position.set(0, 0.1, 43.2);
 
     const marbleMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.25, metalness: 0.15 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.45, roughness: 0.05, metalness: 0.2, clearcoat: 1.0 });
@@ -1209,7 +1208,7 @@ export class SaigonCityEnvironment {
   // 6. LUXURY GLASS FASHION BOUTIQUE
   buildFashionBoutique() {
     const grp = new THREE.Group();
-    grp.position.set(-18.0, 0.1, 44.5);
+    grp.position.set(-15.5, 0.1, 41.8);
 
     const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.35, metalness: 0.5 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xfef2f2, transparent: true, opacity: 0.32, roughness: 0.05, clearcoat: 1.0 });
@@ -1248,7 +1247,7 @@ export class SaigonCityEnvironment {
   // 7. MODERN GLASS BOOKSTORE (NHÀ SÁCH)
   buildBookstore() {
     const grp = new THREE.Group();
-    grp.position.set(18.0, 0.1, 44.5);
+    grp.position.set(15.5, 0.1, 41.8);
 
     const oakMat = new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.55 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.34, roughness: 0.06, clearcoat: 1.0 });
@@ -1287,7 +1286,7 @@ export class SaigonCityEnvironment {
   // 8. ENTERTAINMENT & CINEMA ZONE (KHU VUI CHƠI GIẢI TRÍ)
   buildEntertainmentZone() {
     const grp = new THREE.Group();
-    grp.position.set(-36.5, 0.1, 44.5);
+    grp.position.set(-30.5, 0.1, 41.8);
 
     const darkNeonMat = new THREE.MeshStandardMaterial({ color: 0x1e1b4b, roughness: 0.35, metalness: 0.4 });
     const glassMat = new THREE.MeshPhysicalMaterial({ color: 0xe9d5ff, transparent: true, opacity: 0.38, roughness: 0.06, clearcoat: 1.0 });
