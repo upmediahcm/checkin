@@ -991,3 +991,79 @@ table.data-table th {
   .grid-2, .grid-3 { grid-template-columns: 1fr; }
   .demo-buttons { grid-template-columns: 1fr; }
 }
+
+
+/* === Chibi Interactive Social Action Menu === */
+.chibi-action-menu {
+  position: fixed;
+  z-index: 2600;
+  min-width: 210px;
+  background: rgba(15, 23, 42, 0.94);
+  backdrop-filter: blur(12px);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  border-radius: 14px;
+  padding: 8px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  color: #f8fafc;
+  animation: popInMenu 0.16s ease-out;
+}
+@keyframes popInMenu {
+  from { opacity: 0; transform: scale(0.9) translateY(4px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.chibi-action-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px 8px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+  font-weight: 800;
+  color: #fde047;
+}
+.chibi-action-close {
+  background: transparent;
+  border: none;
+  color: #94a3b8;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.chibi-action-close:hover {
+  color: #fff;
+}
+.chibi-action-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.chibi-act-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.1);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, transform 0.12s;
+}
+.chibi-act-btn:hover {
+  background: rgba(244, 114, 182, 0.35);
+  transform: translateX(3px);
+}
+.chibi-act-btn.milk-tea {
+  background: rgba(244, 114, 182, 0.22);
+  border: 1px solid rgba(244, 114, 182, 0.45);
+}
+.chibi-act-btn.milk-tea:hover {
+  background: rgba(244, 114, 182, 0.45);
+}
