@@ -534,7 +534,14 @@ export class UIController {
             <div class="card-box">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                 <strong style="font-size:15px;">${escapeHtml(t.title)}</strong>
-                <span class="pill ${isDone ? "pill-green" : "pill-orange"}">${isDone ? "✅ Đã hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+                <div style="display:flex;gap:6px;align-items:center;">
+                  <span class="pill ${isDone ? "pill-green" : "pill-orange"}">${isDone ? "✅ Đã hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+                  ${
+                    user.role === "admin"
+                      ? `<button type="button" class="btn btn-sm btn-danger tasks-modal-del-btn" data-task-id="${t.id}" data-task-title="${escapeHtml(t.title)}">🗑️ Xóa</button>`
+                      : ""
+                  }
+                </div>
               </div>
               <p style="font-size:13px;margin-bottom:8px;">${escapeHtml(t.description)}</p>
               <div style="font-size:12px;color:#636e72;margin-bottom:10px;">
@@ -578,6 +585,21 @@ export class UIController {
     this.modalBody.querySelectorAll(".task-emp-filter-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.tasksFilterEmpId = btn.dataset.filterEmp;
+        this.renderMyTasksModal();
+      });
+    });
+
+    this.modalBody.querySelectorAll(".tasks-modal-del-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const title = btn.dataset.taskTitle || "công việc này";
+        if (!window.confirm(`Bạn có chắc chắn muốn xóa công việc "${title}"?`)) {
+          return;
+        }
+        await store.commit((s) => {
+          s.tasks = s.tasks.filter((x) => x.id !== btn.dataset.taskId);
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã xóa công việc!", "success");
         this.renderMyTasksModal();
       });
     });
