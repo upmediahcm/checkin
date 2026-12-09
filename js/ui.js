@@ -287,7 +287,7 @@ export class UIController {
 
     const rows =
       recentRecords.length === 0
-        ? `<tr><td colspan="${isAdmin ? 6 : 5}" style="text-align:center;color:#636e72;padding:16px;">Chưa có dữ liệu chấm công trong 7 ngày gần nhất.</td></tr>`
+        ? `<tr><td colspan="${isAdmin ? 5 : 4}" style="text-align:center;color:#636e72;padding:16px;">Chưa có dữ liệu chấm công trong 7 ngày gần nhất.</td></tr>`
         : recentRecords
             .map((att) => {
               const emp = store.state.employees.find((e) => e.id === att.empId);
@@ -307,17 +307,20 @@ export class UIController {
 
               return `
                 <tr>
-                  <td><strong>${preset.icon} ${escapeHtml(emp?.name || "Nhân viên đã xóa")}</strong><br><small style="color:#636e72">${escapeHtml(emp?.code || att.empId)}</small></td>
-                  <td>${escapeHtml(dept?.name || "-")}</td>
+                  <td><strong>${preset.icon} ${escapeHtml(emp?.name || "Nhân viên đã xóa")}</strong><br><small style="color:#636e72">${escapeHtml(emp?.code || att.empId)} • ${escapeHtml(dept?.name || "-")}</small></td>
                   <td><strong>${startTime}</strong></td>
                   <td>
                     <strong>📅 ${formatDMY(att.date)}</strong><br>
                     <small>🕒 <strong>${escapeHtml(att.checkInTime || "-")}</strong> (${att.distanceMeters ?? 0}m)</small>
                   </td>
-                  <td>${badge}</td>
+                  <td>
+                    <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
+                      ${badge}
+                    </div>
+                  </td>
                   ${
                     isAdmin
-                      ? `<td><button type="button" class="btn btn-sm btn-danger att-del-btn" data-att-id="${escapeHtml(att.id)}" data-att-label="${escapeHtml(emp?.name || att.empId)} (${formatDMY(att.date)} ${escapeHtml(att.checkInTime || "")})">🗑️ Xóa</button></td>`
+                      ? `<td style="white-space:nowrap;"><button type="button" class="btn btn-sm btn-danger att-del-btn" data-att-id="${escapeHtml(att.id)}" data-att-label="${escapeHtml(emp?.name || att.empId)} (${formatDMY(att.date)} ${escapeHtml(att.checkInTime || "")})">🗑️ Xóa</button></td>`
                       : ""
                   }
                 </tr>`;
@@ -329,12 +332,11 @@ export class UIController {
         📅 Lịch sử chấm công 1 tuần gần nhất (${formatDMY(minDateStr)} → ${formatDMY(todayStr)}) • Tổng: ${recentRecords.length} lượt
       </div>
       <div class="table-wrap">
-        <table class="data-table">
+        <table class="data-table" style="font-size:12px;">
           <thead>
             <tr>
-              <th>Nhân viên</th>
-              <th>Phòng ban</th>
-              <th>Giờ quy định</th>
+              <th>Nhân viên &amp; Phòng ban</th>
+              <th>Giờ QĐ</th>
               <th>Ngày &amp; Giờ chấm công</th>
               <th>Trạng thái</th>
               ${isAdmin ? "<th>Xóa</th>" : ""}
