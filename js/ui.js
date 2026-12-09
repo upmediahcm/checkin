@@ -1,4 +1,4 @@
-import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_6";
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_7";
 import { getBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 

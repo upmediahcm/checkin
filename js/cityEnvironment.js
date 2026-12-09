@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import { createContactShadow, getSoftGlowTexture, getSoftHeadlightPoolTexture } from "./materials.js";
-import { createChibiMesh, createDetailedScooterMesh } from "./chibi.js?v=20261209_5";
+import { createChibiMesh, createDetailedScooterMesh } from "./chibi.js?v=20261209_7";
 
 /**
  * Normalizes any loaded .glb model using Box3 to targetHeight,

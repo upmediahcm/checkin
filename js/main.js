@@ -1,6 +1,6 @@
-import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_6";
-import { Office3DScene } from "./office3d.js?v=20261209_6";
-import { UIController, showToast } from "./ui.js?v=20261209_6";
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_7";
+import { Office3DScene } from "./office3d.js?v=20261209_7";
+import { UIController, showToast } from "./ui.js?v=20261209_7";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 
@@ -154,13 +154,6 @@ class App {
         showToast(val ? `Đang giả lập đồng hồ: ${val}` : "Đã chuyển về giờ hệ thống thật", "success");
         this.updateClockDisplay();
       });
-    });
-
-    document.getElementById("btn-test-50-staff")?.addEventListener("click", async () => {
-      await store.spawn50EmployeesDemo();
-      soundManager.playActionSuccess();
-      showToast("Đã đưa 50 nhân viên vào làm việc đồng loạt buổi sáng (08:55)!", "success");
-      this.updateClockDisplay();
     });
 
     document.getElementById("btn-toggle-bgm")?.addEventListener("click", (e) => {

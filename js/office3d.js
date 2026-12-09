@@ -5,8 +5,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { createChibiMesh } from "./chibi.js?v=20261209_6";
-import { CHIBI_PRESETS, store } from "./store.js?v=20261209_6";
+import { createChibiMesh } from "./chibi.js?v=20261209_7";
+import { CHIBI_PRESETS, store } from "./store.js?v=20261209_7";
 import { createContactShadow, createGeometricRugTexture, getSoftGlowTexture } from "./materials.js";
 import {
   createAsphaltPBR,
@@ -26,7 +26,7 @@ import {
   createResourceRoomProps,
   createStudioCameraRig
 } from "./propsFactory.js";
-import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_6";
+import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_7";
 
 const GRID_STEP = 1.8;
 
