@@ -263,38 +263,71 @@ export class UIController {
   }
 
   renderAttendanceModal() {
-    this.modalTitle.textContent = `🏆 Bảng Vàng Chấm Công Hôm Nay (${getTodayDateStr()})`;
-    const rows = store.state.employees
-      .map((emp) => {
-        const dept = store.state.departments.find((d) => d.id === emp.deptId);
-        const preset = CHIBI_PRESETS[emp.chibiType % CHIBI_PRESETS.length];
-        const startTime = store.getEmployeeStartTime(emp);
-        const att = store.getTodayAttendance(emp.id);
-        const status = store.getEmployeeStatus(emp);
+    const isAdmin = this.app.currentUser?.role === "admin";
+    const now = new Date();
+    const weekAgo = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6);
+    const formatYMD = (d) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const formatDMY = (ymd) => {
+      if (!ymd || !ymd.includes("-")) return ymd || "";
+      const [y, m, d] = ymd.split("-");
+      return `${d}/${m}/${y}`;
+    };
 
-        let badge = `<span class="pill pill-gray">Chưa chấm công</span>`;
-        if (att?.status === "early") {
-          badge = `<span class="pill pill-blue">🌟 Gương mẫu đi sớm ☕</span>`;
-        } else if (att?.status === "ontime") {
-          badge = `<span class="pill pill-green">✅ Đúng giờ</span>`;
-        } else if (att?.status === "late") {
-          badge = `<span class="pill pill-orange">🐢 Đi trễ ${att.lateMinutes} phút</span>`;
-        } else if (status === "absent") {
-          badge = `<span class="pill pill-gray">💤 Vắng / Chưa đến</span>`;
-        }
+    const minDateStr = formatYMD(weekAgo);
+    const todayStr = getTodayDateStr();
+    this.modalTitle.textContent = `🏆 Bảng Vàng Chấm Công 7 Ngày Gần Nhất`;
 
-        return `
-          <tr>
-            <td><strong>${preset.icon} ${escapeHtml(emp.name)}</strong><br><small style="color:#636e72">${escapeHtml(emp.code)}</small></td>
-            <td>${escapeHtml(dept?.name || "-")}</td>
-            <td><strong>${startTime}</strong></td>
-            <td>${att ? `<strong>${att.checkInTime}</strong> (${att.distanceMeters}m)` : "—"}</td>
-            <td>${badge}</td>
-          </tr>`;
-      })
-      .join("");
+    const recentRecords = [...(store.state.attendance || [])]
+      .filter((a) => a.date >= minDateStr)
+      .sort((a, b) => {
+        if (b.date !== a.date) return b.date.localeCompare(a.date);
+        return (b.timestamp || 0) - (a.timestamp || 0) || (b.checkInTime || "").localeCompare(a.checkInTime || "");
+      });
+
+    const rows =
+      recentRecords.length === 0
+        ? `<tr><td colspan="${isAdmin ? 6 : 5}" style="text-align:center;color:#636e72;padding:16px;">Chưa có dữ liệu chấm công trong 7 ngày gần nhất.</td></tr>`
+        : recentRecords
+            .map((att) => {
+              const emp = store.state.employees.find((e) => e.id === att.empId);
+              const dept = store.state.departments.find((d) => d.id === emp?.deptId);
+              const preset = CHIBI_PRESETS[(emp?.chibiType || 0) % CHIBI_PRESETS.length];
+              const startTime = emp ? store.getEmployeeStartTime(emp) : "09:00";
+
+              let badge = `<span class="pill pill-green">✅ Đúng giờ</span>`;
+              if (att.status === "early") {
+                badge = `<span class="pill pill-blue">🌟 Gương mẫu đi sớm ☕</span>`;
+              } else if (att.status === "late") {
+                badge = `<span class="pill pill-orange">🐢 Đi trễ ${att.lateMinutes || 0} phút</span>`;
+              }
+              if (att.checkedOut) {
+                badge += ` <span class="pill pill-gray">🏠 Check-out ${escapeHtml(att.checkOutTime || "")}</span>`;
+              }
+
+              return `
+                <tr>
+                  <td><strong>${preset.icon} ${escapeHtml(emp?.name || "Nhân viên đã xóa")}</strong><br><small style="color:#636e72">${escapeHtml(emp?.code || att.empId)}</small></td>
+                  <td>${escapeHtml(dept?.name || "-")}</td>
+                  <td><strong>${startTime}</strong></td>
+                  <td>
+                    <strong>📅 ${formatDMY(att.date)}</strong><br>
+                    <small>🕒 <strong>${escapeHtml(att.checkInTime || "-")}</strong> (${att.distanceMeters ?? 0}m)</small>
+                  </td>
+                  <td>${badge}</td>
+                  ${
+                    isAdmin
+                      ? `<td><button type="button" class="btn btn-sm btn-danger att-del-btn" data-att-id="${escapeHtml(att.id)}" data-att-label="${escapeHtml(emp?.name || att.empId)} (${formatDMY(att.date)} ${escapeHtml(att.checkInTime || "")})">🗑️ Xóa</button></td>`
+                      : ""
+                  }
+                </tr>`;
+            })
+            .join("");
 
     this.modalBody.innerHTML = `
+      <div style="margin-bottom:10px;font-size:13px;color:#495057;font-weight:700;">
+        📅 Lịch sử chấm công 1 tuần gần nhất (${formatDMY(minDateStr)} → ${formatDMY(todayStr)}) • Tổng: ${recentRecords.length} lượt
+      </div>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
@@ -302,13 +335,31 @@ export class UIController {
               <th>Nhân viên</th>
               <th>Phòng ban</th>
               <th>Giờ quy định</th>
-              <th>Check-in thực tế</th>
+              <th>Ngày &amp; Giờ chấm công</th>
               <th>Trạng thái</th>
+              ${isAdmin ? "<th>Xóa</th>" : ""}
             </tr>
           </thead>
           <tbody>${rows}</tbody>
         </table>
       </div>`;
+
+    if (isAdmin) {
+      this.modalBody.querySelectorAll(".att-del-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const label = btn.dataset.attLabel || "bản ghi này";
+          if (!window.confirm(`Bạn có chắc chắn muốn xóa tin chấm công của ${label}?`)) {
+            return;
+          }
+          await store.commit((s) => {
+            s.attendance = s.attendance.filter((x) => x.id !== btn.dataset.attId);
+          });
+          soundManager.playActionSuccess();
+          showToast("Đã xóa bản ghi chấm công!", "success");
+          this.renderAttendanceModal();
+        });
+      });
+    }
   }
 
   renderResourcesModal(editingResourceId = null) {
