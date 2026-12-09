@@ -145,26 +145,120 @@ export class UIController {
     });
   }
 
-  renderNoticesModal() {
+  renderNoticesModal(editingNoticeId = null) {
     this.modalTitle.textContent = "📢 Bảng Thông Cáo Chung — UP MEDIA";
+    const isAdmin = this.app.currentUser?.role === "admin";
     const notices = [...store.state.notices].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.createdAt - a.createdAt);
-    if (notices.length === 0) {
-      this.modalBody.innerHTML = `<p>Chưa có thông báo nào.</p>`;
-      return;
+
+    const adminAddHtml = isAdmin
+      ? `
+      <form id="notices-add-form" class="card-box" style="border:1.5px solid #ffd43b;background:#fffdf2;">
+        <h3>➕ Giám Đốc: Đăng Thông Cáo Mới</h3>
+        <div class="form-group"><label>Tiêu đề</label><input name="title" placeholder="VD: Thông báo lịch họp..." required /></div>
+        <div class="form-group"><label>Nội dung</label><textarea name="content" rows="2" placeholder="Nhập nội dung thông báo..." required></textarea></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="pinned" /> 📌 Ghim lên đầu</label>
+          <button type="submit" class="btn btn-primary btn-sm">📢 Đăng thông cáo</button>
+        </div>
+      </form>`
+      : "";
+
+    const listHtml =
+      notices.length === 0
+        ? `<div class="card-box"><p>Chưa có thông báo nào.</p></div>`
+        : notices
+            .map((n) => {
+              if (isAdmin && editingNoticeId === n.id) {
+                return `
+                  <form class="card-box notice-edit-form" data-notice-id="${n.id}" style="border:2px solid var(--primary);">
+                    <h3>✏️ Sửa Thông Cáo</h3>
+                    <div class="form-group"><label>Tiêu đề</label><input name="title" value="${escapeHtml(n.title)}" required /></div>
+                    <div class="form-group"><label>Nội dung</label><textarea name="content" rows="3" required>${escapeHtml(n.content)}</textarea></div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;"><input type="checkbox" name="pinned" ${n.pinned ? "checked" : ""} /> 📌 Ghim lên đầu</label>
+                      <div style="display:flex;gap:6px;">
+                        <button type="submit" class="btn btn-sm btn-success">💾 Lưu</button>
+                        <button type="button" class="btn btn-sm btn-secondary notice-cancel-edit">Hủy</button>
+                      </div>
+                    </div>
+                  </form>`;
+              }
+              return `
+                <div class="card-box">
+                  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:15px;">${n.pinned ? "📌 " : ""}${escapeHtml(n.title)}</strong>
+                    <span class="pill pill-pink">${new Date(n.createdAt).toLocaleDateString("vi-VN")}</span>
+                  </div>
+                  <p style="font-size:13px;line-height:1.5;margin-bottom:8px;">${escapeHtml(n.content)}</p>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <small style="color:#636e72;font-weight:700;">Đăng bởi: ${escapeHtml(n.authorName)}</small>
+                    ${
+                      isAdmin
+                        ? `<div style="display:flex;gap:6px;">
+                             <button type="button" class="btn btn-sm btn-secondary notice-btn-edit" data-notice-id="${n.id}">✏️ Sửa</button>
+                             <button type="button" class="btn btn-sm btn-danger notice-btn-del" data-notice-id="${n.id}">🗑️ Xóa</button>
+                           </div>`
+                        : ""
+                    }
+                  </div>
+                </div>`;
+            })
+            .join("");
+
+    this.modalBody.innerHTML = adminAddHtml + listHtml;
+
+    if (isAdmin) {
+      const addForm = document.getElementById("notices-add-form");
+      addForm?.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        await store.commit((s) => {
+          s.notices.unshift({
+            id: `notice_${Date.now()}`,
+            title: addForm.title.value.trim(),
+            content: addForm.content.value.trim(),
+            authorName: this.app.currentUser.name,
+            createdAt: Date.now(),
+            pinned: addForm.pinned.checked
+          });
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã đăng thông cáo mới!", "success");
+        this.renderNoticesModal();
+      });
+
+      this.modalBody.querySelectorAll(".notice-btn-edit").forEach((btn) => {
+        btn.addEventListener("click", () => this.renderNoticesModal(btn.dataset.noticeId));
+      });
+      this.modalBody.querySelectorAll(".notice-cancel-edit").forEach((btn) => {
+        btn.addEventListener("click", () => this.renderNoticesModal());
+      });
+      this.modalBody.querySelectorAll(".notice-edit-form").forEach((form) => {
+        form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          await store.commit((s) => {
+            const n = s.notices.find((x) => x.id === form.dataset.noticeId);
+            if (n) {
+              n.title = form.title.value.trim();
+              n.content = form.content.value.trim();
+              n.pinned = form.pinned.checked;
+            }
+          });
+          soundManager.playActionSuccess();
+          showToast("Đã cập nhật thông cáo!", "success");
+          this.renderNoticesModal();
+        });
+      });
+      this.modalBody.querySelectorAll(".notice-btn-del").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await store.commit((s) => {
+            s.notices = s.notices.filter((x) => x.id !== btn.dataset.noticeId);
+          });
+          soundManager.playActionSuccess();
+          showToast("Đã xóa thông cáo!", "success");
+          this.renderNoticesModal();
+        });
+      });
     }
-    this.modalBody.innerHTML = notices
-      .map(
-        (n) => `
-        <div class="card-box">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-            <strong style="font-size:15px;">${n.pinned ? "📌 " : ""}${escapeHtml(n.title)}</strong>
-            <span class="pill pill-pink">${new Date(n.createdAt).toLocaleDateString("vi-VN")}</span>
-          </div>
-          <p style="font-size:13px;line-height:1.5;margin-bottom:6px;">${escapeHtml(n.content)}</p>
-          <small style="color:#636e72;font-weight:700;">Đăng bởi: ${escapeHtml(n.authorName)}</small>
-        </div>`
-      )
-      .join("");
   }
 
   renderAttendanceModal() {
@@ -531,9 +625,12 @@ export class UIController {
         .map((t) => {
           const emp = store.state.employees.find((e) => e.id === t.assignedTo);
           return `<div class="card-box">
-            <div style="display:flex;justify-content:space-between;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
               <strong>${escapeHtml(t.title)}</strong>
-              <span class="pill ${t.status === "done" ? "pill-green" : "pill-orange"}">${t.status === "done" ? "Hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <span class="pill ${t.status === "done" ? "pill-green" : "pill-orange"}">${t.status === "done" ? "Hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+                <button type="button" class="btn btn-sm btn-danger mgr-del-task" data-task-id="${t.id}">🗑️ Xóa</button>
+              </div>
             </div>
             <p style="font-size:12px;margin:6px 0;">Người nhận: <strong>${escapeHtml(emp?.name || "-")}</strong></p>
             ${t.reportNote ? `<p style="font-size:12px;color:#099268;">Ghi chú: ${escapeHtml(t.reportNote)}</p>` : ""}
@@ -546,6 +643,17 @@ export class UIController {
     this.modalBody.querySelectorAll("[data-mtab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.managerTab = btn.dataset.mtab;
+        this.renderManagerModal();
+      });
+    });
+
+    this.modalBody.querySelectorAll(".mgr-del-task").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await store.commit((s) => {
+          s.tasks = s.tasks.filter((x) => x.id !== btn.dataset.taskId);
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã xóa công việc!", "success");
         this.renderManagerModal();
       });
     });
@@ -800,9 +908,12 @@ export class UIController {
         ${s.tasks
           .map((t) => {
             const emp = s.employees.find((e) => e.id === t.assignedTo);
-            return `<div class="card-box">
-              <strong>${escapeHtml(t.title)}</strong> → ${escapeHtml(emp?.name || "-")}
-              <span class="pill ${t.status === "done" ? "pill-green" : "pill-orange"}" style="margin-left:8px;">${t.status === "done" ? "Hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+            return `<div class="card-box" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <div>
+                <strong>${escapeHtml(t.title)}</strong> → ${escapeHtml(emp?.name || "-")}
+                <span class="pill ${t.status === "done" ? "pill-green" : "pill-orange"}" style="margin-left:8px;">${t.status === "done" ? "Hoàn thành" : formatDeadlineCountdown(t.deadline)}</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-danger admin-del-task" data-task-id="${t.id}">🗑️ Xóa</button>
             </div>`;
           })
           .join("")}`;
@@ -1090,6 +1201,17 @@ export class UIController {
       });
       showToast("Đã giao việc!", "success");
       this.renderAdminModal();
+    });
+
+    this.modalBody.querySelectorAll(".admin-del-task").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await store.commit((s) => {
+          s.tasks = s.tasks.filter((x) => x.id !== btn.dataset.taskId);
+        });
+        soundManager.playActionSuccess();
+        showToast("Đã xóa công việc!", "success");
+        this.renderAdminModal();
+      });
     });
 
     const noticeForm = this.modalBody.querySelector("#admin-notice-form");
