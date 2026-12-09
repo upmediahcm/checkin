@@ -10,6 +10,7 @@ class App {
     this.currentGpsDistance = null;
     this.lastRealCoords = null;
     this.buildTool = "floor";
+    this.buildRotDeg = 0;
     this.scene3d = null;
     this.ui = null;
     this.hudAutoHideTimer = null;
@@ -189,6 +190,26 @@ class App {
       });
     });
 
+    const rotLabels = {
+      0: "0° (Nhìn lên)",
+      90: "90° (Nhìn trái)",
+      180: "180° (Nhìn xuống)",
+      270: "270° (Nhìn phải)"
+    };
+    const cycleBuildRotation = () => {
+      this.buildRotDeg = (this.buildRotDeg + 90) % 360;
+      const lbl = document.getElementById("build-rot-label");
+      if (lbl) lbl.textContent = rotLabels[this.buildRotDeg];
+      this.scene3d?.setBuildRotation((this.buildRotDeg * Math.PI) / 180);
+    };
+
+    document.getElementById("btn-build-rotate")?.addEventListener("click", cycleBuildRotation);
+    document.addEventListener("keydown", (e) => {
+      if (e.key.toLowerCase() === "r" && this.scene3d?.buildMode && document.activeElement?.tagName !== "INPUT") {
+        cycleBuildRotation();
+      }
+    });
+
     document.getElementById("btn-add-dept-quick").addEventListener("click", async () => {
       const name = prompt("Nhập tên phòng ban mới:");
       if (!name || !name.trim()) return;
@@ -214,26 +235,45 @@ class App {
 
   async handleBuildClick(gx, gz) {
     const deptId = document.getElementById("build-dept-select").value || "media";
+    const rotY = (this.buildRotDeg * Math.PI) / 180;
     await store.commit((s) => {
       const layout = s.officeLayout;
+      layout.extraFloors = layout.extraFloors || [];
+      layout.extraWalls = layout.extraWalls || [];
+      layout.removedBaseWalls = layout.removedBaseWalls || [];
+      layout.desks = layout.desks || [];
+
       if (this.buildTool === "floor") {
-        const exists = layout.extraFloors.some((f) => f.gx === gx && f.gz === gz);
+        const exists = layout.extraFloors.some((f) => Math.abs(f.gx - gx) < 0.5 && Math.abs(f.gz - gz) < 0.5);
         if (!exists) layout.extraFloors.push({ gx, gz });
       } else if (this.buildTool === "wall") {
-        layout.extraWalls.push({ gx, gz, deptId });
+        layout.extraWalls.push({ gx, gz, deptId, rotY });
       } else if (this.buildTool === "desk") {
         layout.desks.push({
           id: `desk_${Date.now()}`,
           deptId,
           gx,
           gz,
-          rotY: 0,
+          rotY,
           isExtra: true
         });
+      } else if (this.buildTool === "rotate") {
+        const targetDesk = layout.desks.find((d) => Math.abs(d.gx - gx) < 1.1 && Math.abs(d.gz - gz) < 1.1);
+        if (targetDesk) {
+          targetDesk.rotY = ((targetDesk.rotY || 0) + Math.PI / 2) % (Math.PI * 2);
+        } else {
+          const targetWall = layout.extraWalls.find((w) => Math.abs(w.gx - gx) < 1.1 && Math.abs(w.gz - gz) < 1.1);
+          if (targetWall) {
+            targetWall.rotY = ((targetWall.rotY || 0) + Math.PI / 2) % (Math.PI * 2);
+          }
+        }
       } else if (this.buildTool === "erase") {
-        layout.extraFloors = layout.extraFloors.filter((f) => !(f.gx === gx && f.gz === gz));
-        layout.extraWalls = layout.extraWalls.filter((w) => !(w.gx === gx && w.gz === gz));
-        layout.desks = layout.desks.filter((d) => !(d.isExtra && Math.abs(d.gx - gx) < 0.5 && Math.abs(d.gz - gz) < 0.5));
+        layout.extraFloors = layout.extraFloors.filter((f) => !(Math.abs(f.gx - gx) < 1.0 && Math.abs(f.gz - gz) < 1.0));
+        layout.extraWalls = layout.extraWalls.filter((w) => !(Math.abs(w.gx - gx) < 1.0 && Math.abs(w.gz - gz) < 1.0));
+        layout.desks = layout.desks.filter((d) => !(Math.abs(d.gx - gx) < 1.1 && Math.abs(d.gz - gz) < 1.1));
+        if (!layout.removedBaseWalls.some((rw) => Math.abs(rw.gx - gx) < 0.8 && Math.abs(rw.gz - gz) < 0.8)) {
+          layout.removedBaseWalls.push({ gx, gz });
+        }
       }
     });
     showToast("Đã cập nhật mặt bằng văn phòng 3D!", "success");

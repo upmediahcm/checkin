@@ -131,6 +131,7 @@ function createInitialData() {
     officeLayout: {
       extraFloors: [],
       extraWalls: [],
+      removedBaseWalls: [],
       desks: [
         { id: "desk_dir_1", deptId: "director", gx: -7, gz: -5, rotY: 0, isExtra: false },
         { id: "desk_med_1", deptId: "media", gx: -1, gz: -5, rotY: 0, isExtra: false },

@@ -636,12 +636,21 @@ export class Office3DScene {
     this.officeShellGroup = new THREE.Group();
     this.scene.add(this.officeShellGroup);
     this.currentOfficeExtraDepth = -1;
-    this.rebuildOfficeShell(0);
+    this.currentRemovedWallsKey = "";
+    this.rebuildOfficeShell(0, []);
   }
 
-  rebuildOfficeShell(extraDepth = 0) {
-    if (this.currentOfficeExtraDepth === extraDepth && this.officeShellGroup.children.length > 0) return;
+  rebuildOfficeShell(extraDepth = 0, removedBaseWalls = []) {
+    const rwKey = JSON.stringify(removedBaseWalls || []);
+    if (
+      this.currentOfficeExtraDepth === extraDepth &&
+      this.currentRemovedWallsKey === rwKey &&
+      this.officeShellGroup.children.length > 0
+    ) {
+      return;
+    }
     this.currentOfficeExtraDepth = extraDepth;
+    this.currentRemovedWallsKey = rwKey;
 
     while (this.officeShellGroup.children.length > 0) {
       this.officeShellGroup.remove(this.officeShellGroup.children[0]);
@@ -745,32 +754,46 @@ export class Office3DScene {
     const anodizedAlum = new THREE.MeshStandardMaterial({ color: 0x181a1f, metalness: 0.9, roughness: 0.25 });
     const inoxHandleMat = new THREE.MeshStandardMaterial({ color: 0xe9ecef, metalness: 0.95, roughness: 0.12 });
 
+    const isWallRemoved = (wx, wz) =>
+      (removedBaseWalls || []).some((rw) => Math.abs(rw.gx - wx) < 1.0 && Math.abs(rw.gz - wz) < 1.0);
+
     const addGlassWall = (x, z, w, d, h = 1.55) => {
-      const grp = new THREE.Group();
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glassWallMat);
-      glass.position.set(x, h / 2 + 0.12, z);
-
-      const decal = new THREE.Mesh(new THREE.BoxGeometry(w + 0.005, 0.16, d + 0.005), frostedDecalMat);
-      decal.position.set(x, 0.95, z);
-
-      const topFrame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.06, d + 0.04), anodizedAlum);
-      topFrame.position.set(x, h + 0.14, z);
-      const botFrame = new THREE.Mesh(new THREE.BoxGeometry(w + 0.04, 0.08, d + 0.04), anodizedAlum);
-      botFrame.position.set(x, 0.16, z);
-
-      grp.add(glass, decal, topFrame, botFrame);
-
       const isHorizontal = w > d;
       const span = isHorizontal ? w : d;
-      const count = Math.max(2, Math.round(span / 3.2) + 1);
-      for (let i = 0; i < count; i++) {
-        const offset = -span / 2 + (i / (count - 1)) * span;
-        const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, h + 0.06, 0.08), anodizedAlum);
-        post.position.set(isHorizontal ? x + offset : x, h / 2 + 0.14, isHorizontal ? z : z + offset);
-        grp.add(post);
-      }
+      const segCount = Math.max(1, Math.round(span / GRID_STEP));
+      const segLen = span / segCount;
 
-      this.officeShellGroup.add(grp);
+      for (let i = 0; i < segCount; i++) {
+        const offset = -span / 2 + (i + 0.5) * segLen;
+        const sx = isHorizontal ? x + offset : x;
+        const sz = isHorizontal ? z : z + offset;
+        if (isWallRemoved(sx, sz)) continue;
+
+        const sw = isHorizontal ? segLen : w;
+        const sd = isHorizontal ? d : segLen;
+        const grp = new THREE.Group();
+
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(sw, h, sd), glassWallMat);
+        glass.position.set(sx, h / 2 + 0.12, sz);
+
+        const decal = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.005, 0.16, sd + 0.005), frostedDecalMat);
+        decal.position.set(sx, 0.95, sz);
+
+        const topFrame = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.04, 0.06, sd + 0.04), anodizedAlum);
+        topFrame.position.set(sx, h + 0.14, sz);
+        const botFrame = new THREE.Mesh(new THREE.BoxGeometry(sw + 0.04, 0.08, sd + 0.04), anodizedAlum);
+        botFrame.position.set(sx, 0.16, sz);
+
+        grp.add(glass, decal, topFrame, botFrame);
+
+        if (i === 0 || i % 2 === 0) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, h + 0.06, 0.08), anodizedAlum);
+          post.position.set(isHorizontal ? sx - sw / 2 : sx, h / 2 + 0.14, isHorizontal ? sz : sz - sd / 2);
+          grp.add(post);
+        }
+
+        this.officeShellGroup.add(grp);
+      }
     };
 
     // Outer glass curtain walls (expanding backward when extraDepth > 0)
@@ -877,12 +900,26 @@ export class Office3DScene {
     this.buildPlane.position.y = 0.16;
     this.scene.add(this.buildPlane);
 
-    this.hoverMarker = new THREE.Mesh(
+    this.hoverMarker = new THREE.Group();
+    const markerTile = new THREE.Mesh(
       new THREE.BoxGeometry(GRID_STEP * 0.92, 0.12, GRID_STEP * 0.92),
       new THREE.MeshBasicMaterial({ color: 0xff6b9d, transparent: true, opacity: 0.45 })
     );
+    const dirArrow = new THREE.Mesh(
+      new THREE.ConeGeometry(0.24, 0.48, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffd43b })
+    );
+    dirArrow.rotation.x = -Math.PI / 2; // Points toward -Z (front monitor direction at rotY = 0)
+    dirArrow.position.set(0, 0.16, -0.45);
+    this.hoverMarker.add(markerTile, dirArrow);
     this.hoverMarker.visible = false;
     this.scene.add(this.hoverMarker);
+  }
+
+  setBuildRotation(rotY) {
+    if (this.hoverMarker) {
+      this.hoverMarker.rotation.y = rotY;
+    }
   }
 
   setBuildMode(enabled) {
@@ -892,15 +929,14 @@ export class Office3DScene {
   }
 
   syncWithState(state) {
+    const layout = state.officeLayout || { extraFloors: [], extraWalls: [], removedBaseWalls: [], desks: [] };
     const empCount = (state.employees || []).length;
     const extraDepth = empCount > 12 ? Math.min(18, Math.ceil((empCount - 12) / 8) * 3) : 0;
-    this.rebuildOfficeShell(extraDepth);
+    this.rebuildOfficeShell(extraDepth, layout.removedBaseWalls || []);
 
     while (this.dynamicGroup.children.length > 0) {
       this.dynamicGroup.remove(this.dynamicGroup.children[0]);
     }
-
-    const layout = state.officeLayout || { extraFloors: [], extraWalls: [], desks: [] };
 
     for (const fl of layout.extraFloors || []) {
       const tile = new THREE.Mesh(
@@ -924,10 +960,12 @@ export class Office3DScene {
 
     for (const wl of layout.extraWalls || []) {
       const wg = new THREE.Group();
+      wg.position.set(wl.gx, 0, wl.gz);
+      wg.rotation.y = wl.rotY || 0;
       const glass = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP, 1.35, 0.06), extraGlassMat);
-      glass.position.set(wl.gx, 0.8, wl.gz);
+      glass.position.set(0, 0.8, 0);
       const topRail = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP, 0.06, 0.1), extraAlumMat);
-      topRail.position.set(wl.gx, 1.48, wl.gz);
+      topRail.position.set(0, 1.48, 0);
       wg.add(glass, topRail);
       this.dynamicGroup.add(wg);
     }
