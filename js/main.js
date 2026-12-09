@@ -1,6 +1,6 @@
-import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_8";
-import { Office3DScene } from "./office3d.js?v=20261209_8";
-import { UIController, showToast } from "./ui.js?v=20261209_8";
+import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_9";
+import { Office3DScene } from "./office3d.js?v=20261209_9";
+import { UIController, showToast } from "./ui.js?v=20261209_9";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
 
@@ -37,7 +37,10 @@ class App {
         onChibiClick: (empId, clientX, clientY) => {
           if (this.currentUser) this.openChibiActionMenu(empId, clientX, clientY);
         },
-        onBuildClick: (gx, gz) => this.handleBuildClick(gx, gz)
+        getBuildTool: () => this.buildTool,
+        onBuildClick: (gx, gz, hitInfo) => this.handleBuildClick(gx, gz, hitInfo),
+        onMoveDeptTag: (deptId, x, z) => this.handleMoveDeptTag(deptId, x, z),
+        onMoveAnyObject: (meta, x, z) => this.handleMoveAnyObject(meta, x, z)
       }
     );
 
@@ -192,6 +195,9 @@ class App {
         document.querySelectorAll(".build-tool").forEach((x) => x.classList.remove("active"));
         btn.classList.add("active");
         this.buildTool = btn.dataset.buildTool;
+        if (this.buildTool !== "move") this.scene3d?.setSelectedHighlight(null);
+        const assetWrap = document.getElementById("build-asset-wrap");
+        if (assetWrap) assetWrap.classList.toggle("hidden", this.buildTool !== "city_asset");
       });
     });
 
@@ -209,6 +215,15 @@ class App {
     };
 
     document.getElementById("btn-build-rotate")?.addEventListener("click", cycleBuildRotation);
+
+    document.getElementById("btn-restore-base-walls")?.addEventListener("click", async () => {
+      await store.commit((s) => {
+        s.officeLayout = s.officeLayout || {};
+        s.officeLayout.removedBaseWalls = [];
+      });
+      showToast("Đã khôi phục toàn bộ vách ngăn gốc ban đầu!", "success");
+      soundManager.playActionSuccess();
+    });
     document.addEventListener("keydown", (e) => {
       if (e.key.toLowerCase() === "r" && this.scene3d?.buildMode && document.activeElement?.tagName !== "INPUT") {
         cycleBuildRotation();
@@ -238,37 +253,13 @@ class App {
       .join("");
   }
 
-  async handleBuildClick(gx, gz) {
+  async handleBuildClick(gx, gz, hitInfo = {}) {
     const deptId = document.getElementById("build-dept-select").value || "media";
     const rotY = (this.buildRotDeg * Math.PI) / 180;
 
     if (this.buildTool === "move") {
-      const desks = store.state.officeLayout?.desks || [];
-      if (!this.movingDeskId) {
-        const picked = desks.find((d) => Math.abs(d.gx - gx) < 1.1 && Math.abs(d.gz - gz) < 1.1);
-        if (!picked) {
-          soundManager.playError();
-          showToast("Hãy click vào một bàn làm việc để chọn di chuyển!", "warn");
-          return;
-        }
-        this.movingDeskId = picked.id;
-        soundManager.playClick();
-        showToast(`Đã chọn bàn ${picked.id}! Click vào ô lưới mới để đặt bàn.`, "info");
-        return;
-      } else {
-        const movingId = this.movingDeskId;
-        this.movingDeskId = null;
-        await store.commit((s) => {
-          const target = (s.officeLayout?.desks || []).find((d) => d.id === movingId);
-          if (target) {
-            target.gx = gx;
-            target.gz = gz;
-          }
-        });
-        showToast("Đã di chuyển bàn làm việc tới vị trí mới!", "success");
-        soundManager.playActionSuccess();
-        return;
-      }
+      // Universal drag-and-drop handles moving directly on pointerdown/pointermove/pointerup
+      return;
     }
 
     await store.commit((s) => {
@@ -277,6 +268,8 @@ class App {
       layout.extraWalls = layout.extraWalls || [];
       layout.removedBaseWalls = layout.removedBaseWalls || [];
       layout.desks = layout.desks || [];
+      layout.cityItems = layout.cityItems || [];
+      layout.removedCityIds = layout.removedCityIds || [];
 
       if (this.buildTool === "floor") {
         const exists = layout.extraFloors.some((f) => Math.abs(f.gx - gx) < 0.5 && Math.abs(f.gz - gz) < 0.5);
@@ -292,26 +285,118 @@ class App {
           rotY,
           isExtra: true
         });
+      } else if (this.buildTool === "city_asset") {
+        const assetType = document.getElementById("build-asset-select")?.value || "tree_lush";
+        layout.cityItems.push({
+          id: `city_${Date.now()}`,
+          type: assetType,
+          gx,
+          gz,
+          rotY
+        });
       } else if (this.buildTool === "rotate") {
         const targetDesk = layout.desks.find((d) => Math.abs(d.gx - gx) < 1.1 && Math.abs(d.gz - gz) < 1.1);
         if (targetDesk) {
           targetDesk.rotY = ((targetDesk.rotY || 0) + Math.PI / 2) % (Math.PI * 2);
         } else {
-          const targetWall = layout.extraWalls.find((w) => Math.abs(w.gx - gx) < 1.1 && Math.abs(w.gz - gz) < 1.1);
+          const targetWall = layout.extraWalls.find((w) => Math.abs(w.gx - gx) < 1.45 && Math.abs(w.gz - gz) < 1.45);
           if (targetWall) {
-            targetWall.rotY = ((targetWall.rotY || 0) + Math.PI / 2) % (Math.PI * 2);
+            const HALF = 0.9; // GRID_STEP / 2
+            const curDir = ((Math.round(((targetWall.rotY || 0) * 180) / Math.PI / 90) % 4) + 4) % 4;
+            let cx = targetWall.gx;
+            let cz = targetWall.gz;
+            if (curDir === 0) cz += HALF;
+            else if (curDir === 1) cx -= HALF;
+            else if (curDir === 2) cz -= HALF;
+            else if (curDir === 3) cx += HALF;
+
+            const nextDir = (curDir + 1) % 4;
+            targetWall.rotY = nextDir * (Math.PI / 2);
+            if (nextDir === 0) {
+              targetWall.gx = Number(cx.toFixed(2));
+              targetWall.gz = Number((cz - HALF).toFixed(2));
+            } else if (nextDir === 1) {
+              targetWall.gx = Number((cx + HALF).toFixed(2));
+              targetWall.gz = Number(cz.toFixed(2));
+            } else if (nextDir === 2) {
+              targetWall.gx = Number(cx.toFixed(2));
+              targetWall.gz = Number((cz + HALF).toFixed(2));
+            } else {
+              targetWall.gx = Number((cx - HALF).toFixed(2));
+              targetWall.gz = Number(cz.toFixed(2));
+            }
+          } else {
+            const targetCity = layout.cityItems.find((c) => Math.abs(c.gx - gx) < 2.5 && Math.abs(c.gz - gz) < 2.5);
+            if (targetCity) {
+              targetCity.rotY = ((targetCity.rotY || 0) + Math.PI / 2) % (Math.PI * 2);
+            }
           }
+        }
+      } else if (this.buildTool === "erase_city") {
+        if (hitInfo.customCityItemId) {
+          layout.cityItems = layout.cityItems.filter((c) => c.id !== hitInfo.customCityItemId);
+        } else if (hitInfo.cityItemId) {
+          if (!layout.removedCityIds.includes(hitInfo.cityItemId)) {
+            layout.removedCityIds.push(hitInfo.cityItemId);
+          }
+        } else {
+          layout.cityItems = layout.cityItems.filter((c) => !(Math.abs(c.gx - gx) < 3.5 && Math.abs(c.gz - gz) < 3.5));
         }
       } else if (this.buildTool === "erase") {
         layout.extraFloors = layout.extraFloors.filter((f) => !(Math.abs(f.gx - gx) < 1.0 && Math.abs(f.gz - gz) < 1.0));
-        layout.extraWalls = layout.extraWalls.filter((w) => !(Math.abs(w.gx - gx) < 1.0 && Math.abs(w.gz - gz) < 1.0));
+        layout.extraWalls = layout.extraWalls.filter((w) => !(Math.abs(w.gx - gx) < 1.35 && Math.abs(w.gz - gz) < 1.35));
         layout.desks = layout.desks.filter((d) => !(Math.abs(d.gx - gx) < 1.1 && Math.abs(d.gz - gz) < 1.1));
-        if (!layout.removedBaseWalls.some((rw) => Math.abs(rw.gx - gx) < 0.8 && Math.abs(rw.gz - gz) < 0.8)) {
+        layout.cityItems = layout.cityItems.filter((c) => !(Math.abs(c.gx - gx) < 2.6 && Math.abs(c.gz - gz) < 2.6));
+        if (!layout.removedBaseWalls.some((rw) => Math.abs(rw.gx - gx) < 1.25 && Math.abs(rw.gz - gz) < 1.25)) {
           layout.removedBaseWalls.push({ gx, gz });
         }
       }
     });
     showToast("Đã cập nhật mặt bằng văn phòng 3D!", "success");
+    soundManager.playActionSuccess();
+  }
+
+  async handleMoveDeptTag(deptId, x, z) {
+    await store.commit((s) => {
+      s.officeLayout = s.officeLayout || {};
+      s.officeLayout.deptTagPositions = s.officeLayout.deptTagPositions || {};
+      s.officeLayout.deptTagPositions[deptId] = { x, z };
+    });
+    showToast("Đã lưu vị trí mới của tag phòng ban!", "success");
+    soundManager.playClick?.();
+  }
+
+  async handleMoveAnyObject(meta, x, z) {
+    await store.commit((s) => {
+      s.officeLayout = s.officeLayout || {};
+      const layout = s.officeLayout;
+      if (meta.kind === "desk") {
+        const target = (layout.desks || []).find((d) => d.id === meta.id);
+        if (target) {
+          target.gx = x;
+          target.gz = z;
+        }
+      } else if (meta.kind === "wall" && layout.extraWalls?.[meta.index]) {
+        layout.extraWalls[meta.index].gx = x;
+        layout.extraWalls[meta.index].gz = z;
+      } else if (meta.kind === "floor" && layout.extraFloors?.[meta.index]) {
+        layout.extraFloors[meta.index].gx = x;
+        layout.extraFloors[meta.index].gz = z;
+      } else if (meta.kind === "custom_city") {
+        const target = (layout.cityItems || []).find((c) => c.id === meta.id);
+        if (target) {
+          target.gx = x;
+          target.gz = z;
+        }
+      } else if (meta.kind === "built_city") {
+        layout.movedCityPositions = layout.movedCityPositions || {};
+        layout.movedCityPositions[meta.id] = { x, z };
+      } else if (meta.kind === "office_prop") {
+        layout.movedOfficeProps = layout.movedOfficeProps || {};
+        layout.movedOfficeProps[meta.id] = { x, z };
+      }
+    });
+    showToast("Đã di chuyển và lưu vị trí vật thể!", "success");
     soundManager.playActionSuccess();
   }
 

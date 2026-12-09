@@ -5,8 +5,8 @@ import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-import { createChibiMesh } from "./chibi.js?v=20261209_8";
-import { CHIBI_PRESETS, store } from "./store.js?v=20261209_8";
+import { createChibiMesh } from "./chibi.js?v=20261209_9";
+import { CHIBI_PRESETS, store } from "./store.js?v=20261209_9";
 import { createContactShadow, createGeometricRugTexture, getSoftGlowTexture } from "./materials.js";
 import {
   createAsphaltPBR,
@@ -26,7 +26,7 @@ import {
   createResourceRoomProps,
   createStudioCameraRig
 } from "./propsFactory.js";
-import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_8";
+import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_9";
 
 const GRID_STEP = 1.8;
 
@@ -70,8 +70,8 @@ export class Office3DScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xcde7ff);
-    // Distant-only atmospheric fog (starts at 78m so UP MEDIA & foreground stay 100% crystal clear!)
-    this.scene.fog = new THREE.Fog(0xcde7ff, 78, 155);
+    // Zero fog around UP MEDIA & nearby streets (<72m); gentle mist only on distant skyline (72m-148m)
+    this.scene.fog = new THREE.Fog(0xdbeafe, 72, 148);
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
@@ -82,6 +82,10 @@ export class Office3DScene {
     this.chibiActors = new Map();
     this.chibiHitboxes = [];
     this.activeInteractions = [];
+    this.officePropMap = new Map();
+    this.draggingObject = null;
+    this.selectedDragRoot = null;
+    this.selectedHighlightBox = null;
     this.roomLabels = [];
     this.serverLeds = [];
     this.streetLampLights = [];
@@ -117,8 +121,8 @@ export class Office3DScene {
       frustum * aspect,
       frustum,
       -frustum,
-      -80,
-      180
+      -120,
+      320
     );
     this.camera.position.set(24, 22, 24);
     this.camera.lookAt(0, 0, 1.5);
@@ -348,8 +352,8 @@ export class Office3DScene {
   }
 
   buildDioramaBaseAndOutside() {
-    // Detailed 1024x1024 PBR Grass Lawn around UP MEDIA & Continuous Urban Ground (180x180)
-    const outerGrassPBR = createGrassPBR(22, 22);
+    // Detailed 1024x1024 PBR Grass Lawn & Expansive Continuous Urban Ground (520x520 so map never floats)
+    const outerGrassPBR = createGrassPBR(64, 64);
     const groundMat = new THREE.MeshStandardMaterial({
       map: outerGrassPBR.map,
       roughnessMap: outerGrassPBR.roughnessMap,
@@ -357,7 +361,7 @@ export class Office3DScene {
       bumpScale: 0.02,
       roughness: 0.9
     });
-    const worldGround = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), groundMat);
+    const worldGround = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), groundMat);
     worldGround.rotation.x = -Math.PI / 2;
     worldGround.position.y = -0.06;
     worldGround.receiveShadow = true;
@@ -381,9 +385,9 @@ export class Office3DScene {
     grass.receiveShadow = true;
     this.scene.add(grass);
 
-    // Grand 28m Wide Boulevard (x3 width, centered at z = 24.0) + 2 Cross-Streets
+    // Grand 28m Wide Boulevard (extended 380m) + 2 Cross-Streets (extended 380m)
     const asphaltPBR = createAsphaltPBR();
-    asphaltPBR.map.repeat.set(24, 4.5);
+    asphaltPBR.map.repeat.set(56, 4.5);
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltPBR.map,
       roughnessMap: asphaltPBR.roughnessMap,
@@ -392,13 +396,13 @@ export class Office3DScene {
       roughness: 0.86
     });
 
-    const road = new THREE.Mesh(new THREE.BoxGeometry(150, 0.1, 28.0), roadMat);
+    const road = new THREE.Mesh(new THREE.BoxGeometry(380, 0.1, 28.0), roadMat);
     road.position.set(0, 0.02, 24.0);
     road.receiveShadow = true;
     this.scene.add(road);
 
     for (const cx of [-27, 27]) {
-      const crossRoad = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.095, 150), roadMat);
+      const crossRoad = new THREE.Mesh(new THREE.BoxGeometry(10.0, 0.095, 380), roadMat);
       crossRoad.position.set(cx, 0.015, 12);
       crossRoad.receiveShadow = true;
       this.scene.add(crossRoad);
@@ -408,11 +412,11 @@ export class Office3DScene {
     const yellowMat = new THREE.MeshStandardMaterial({ color: 0xfcc419, roughness: 0.75 });
     const dashMat = new THREE.MeshStandardMaterial({ color: 0xf1f3f5, roughness: 0.78 });
     for (const yz of [23.85, 24.15]) {
-      const centerLine = new THREE.Mesh(new THREE.BoxGeometry(44, 0.02, 0.12), yellowMat);
+      const centerLine = new THREE.Mesh(new THREE.BoxGeometry(340, 0.02, 0.12), yellowMat);
       centerLine.position.set(0, 0.08, yz);
       this.scene.add(centerLine);
     }
-    for (let x = -66; x <= 66; x += 3.6) {
+    for (let x = -170; x <= 170; x += 3.6) {
       if (Math.abs(Math.abs(x) - 27) < 5.2) continue;
       for (const lz of [14.5, 19.2, 28.8, 33.5]) {
         const dash = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.02, 0.16), dashMat);
@@ -657,16 +661,14 @@ export class Office3DScene {
     while (this.officeShellGroup.children.length > 0) {
       this.officeShellGroup.remove(this.officeShellGroup.children[0]);
     }
-    for (const rl of this.roomLabels) rl.el.remove();
-    this.roomLabels = [];
 
-    const totalDepth = 14 + extraDepth;
+    const totalDepth = 14.4 + extraDepth;
     const centerZ = -extraDepth / 2;
 
-    // 1024x1024 Detailed Gray Tile Office Floor
+    // 1024x1024 Detailed Gray Tile Office Floor (21.6m x 14.4m = 12x8 grid cells of 1.8m)
     const grayPBR = createGrayTileFloorPBR(6, Math.round(4 + extraDepth * 0.3));
     const floor = new THREE.Mesh(
-      new THREE.BoxGeometry(20, 0.22, totalDepth),
+      new THREE.BoxGeometry(21.6, 0.22, totalDepth),
       new THREE.MeshStandardMaterial({
         map: grayPBR.map,
         roughnessMap: grayPBR.roughnessMap,
@@ -711,32 +713,14 @@ export class Office3DScene {
     execRug.receiveShadow = true;
     this.officeShellGroup.add(execRug);
 
-    const zones = [
-      { id: "director", name: "👑 Phòng Giám Đốc", x: -6.5, z: bossZ },
-      { id: "media", name: "🎬 Phòng Quay Dựng / Media", x: 3.4, z: -4.2 - extraDepth * 0.65 },
-      { id: "content", name: "✍️ Phòng Content / Social", x: -6.5, z: 2.2 - extraDepth * 0.35 },
-      { id: "account", name: "💼 Phòng Account / Sales", x: 0.6, z: 2.2 - extraDepth * 0.15 },
-      { id: "resources", name: "📚 Phòng Tài Nguyên", x: 7.0, z: 2.2, w: 5.2, d: 6.8, color: 0xe5dbff }
-    ];
-
-    for (const z of zones) {
-      if (z.id === "resources") {
-        const resRug = new THREE.Mesh(
-          new THREE.BoxGeometry(z.w, 0.03, z.d),
-          new THREE.MeshStandardMaterial({ color: z.color, roughness: 0.85 })
-        );
-        resRug.position.set(z.x, 0.14, z.z);
-        resRug.receiveShadow = true;
-        this.officeShellGroup.add(resRug);
-        this.registerInteractive(resRug, "resources", "📚 Click mở Phòng Tài Nguyên & Web Portal");
-      }
-
-      const el = document.createElement("div");
-      el.className = "room-label-3d";
-      el.textContent = z.name;
-      this.labelsContainer.appendChild(el);
-      this.roomLabels.push({ el, pos: new THREE.Vector3(z.x, 2.25, z.z) });
-    }
+    const resRug = new THREE.Mesh(
+      new THREE.BoxGeometry(5.2, 0.03, 6.8),
+      new THREE.MeshStandardMaterial({ color: 0xe5dbff, roughness: 0.85 })
+    );
+    resRug.position.set(7.0, 0.14, 2.2);
+    resRug.receiveShadow = true;
+    this.officeShellGroup.add(resRug);
+    this.registerInteractive(resRug, "resources", "📚 Click mở Phòng Tài Nguyên & Web Portal");
 
     // Luxury Tempered Glass Walls & Partitions with Anodized Black Aluminum Mullions + Frosted Decal Strip
     const glassWallMat = new THREE.MeshPhysicalMaterial({
@@ -757,7 +741,7 @@ export class Office3DScene {
     const inoxHandleMat = new THREE.MeshStandardMaterial({ color: 0xe9ecef, metalness: 0.95, roughness: 0.12 });
 
     const isWallRemoved = (wx, wz) =>
-      (removedBaseWalls || []).some((rw) => Math.abs(rw.gx - wx) < 1.0 && Math.abs(rw.gz - wz) < 1.0);
+      (removedBaseWalls || []).some((rw) => Math.abs(rw.gx - wx) < 1.25 && Math.abs(rw.gz - wz) < 1.25);
 
     const addGlassWall = (x, z, w, d, h = 1.55) => {
       const isHorizontal = w > d;
@@ -798,23 +782,23 @@ export class Office3DScene {
       }
     };
 
-    // Outer glass curtain walls (expanding backward when extraDepth > 0)
-    addGlassWall(0, -7 - extraDepth, 20.2, 0.08);
-    addGlassWall(-10, centerZ, 0.08, totalDepth + 0.2);
-    addGlassWall(10, centerZ, 0.08, totalDepth + 0.2);
-    addGlassWall(-6, 7, 8.2, 0.08);
-    addGlassWall(6, 7, 8.2, 0.08);
+    // Outer glass curtain walls aligned 100% with 1.8m grid lines (x = ±10.8, z = -7.2 / +7.2)
+    addGlassWall(0, -7.2 - extraDepth, 21.6, 0.08);
+    addGlassWall(-10.8, centerZ, 0.08, totalDepth);
+    addGlassWall(10.8, centerZ, 0.08, totalDepth);
+    addGlassWall(-6.3, 7.2, 9.0, 0.08);
+    addGlassWall(6.3, 7.2, 9.0, 0.08);
 
     // Stainless steel glass entrance door handles
     for (const hx of [-1.75, 1.75]) {
       const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 10), inoxHandleMat);
-      handle.position.set(hx, 0.95, 7.08);
+      handle.position.set(hx, 0.95, 7.28);
       this.officeShellGroup.add(handle);
     }
 
-    // Internal glass partitions
-    addGlassWall(-3.2, centerZ, 0.06, Math.max(5.2, totalDepth - 3.6), 1.35);
-    addGlassWall(4.2, 2.2, 0.06, 5.2, 1.35);
+    // Internal glass partitions aligned to 1.8m grid lines (x = -3.6, x = +3.6)
+    addGlassWall(-3.6, centerZ - 0.9, 0.06, Math.max(5.4, totalDepth - 5.4), 1.35);
+    addGlassWall(3.6, 3.6, 0.06, 7.2, 1.35);
 
     // Interactive Notice Board
     const noticeBoard = new THREE.Group();
@@ -844,21 +828,40 @@ export class Office3DScene {
     abFace.position.y = 1.35;
     attBoard.add(abFrame, abFace);
     this.officeShellGroup.add(attBoard);
+    const registerShellProp = (pid, obj) => {
+      obj.userData.dragMeta = { kind: "office_prop", id: pid };
+      obj.userData._origPos = obj.position.clone();
+      this.officePropMap.set(pid, obj);
+    };
+    registerShellProp("prop_notice_board", noticeBoard);
+    registerShellProp("prop_att_board", attBoard);
     this.registerInteractive(abFace, "attendance", "🏆 Click mở Bảng chấm công công khai");
   }
 
   buildStudioAndResourceProps() {
+    const registerProp = (pid, obj) => {
+      obj.userData.dragMeta = { kind: "office_prop", id: pid };
+      obj.userData._origPos = obj.position.clone();
+      this.officePropMap.set(pid, obj);
+    };
+
     // Phòng Quay Dựng / Media: Aputure Softbox + Sony FX3 on RS4 Gimbal
-    this.scene.add(createAputureSoftboxLight(7.8, -5.6));
-    this.scene.add(createStudioCameraRig(8.0, -2.5));
+    const softbox = createAputureSoftboxLight(7.8, -5.6);
+    const camRig = createStudioCameraRig(8.0, -2.5);
+    this.scene.add(softbox, camRig);
+    registerProp("prop_softbox", softbox);
+    registerProp("prop_cam_rig", camRig);
 
     // Phòng Tài Nguyên: Steel/Wood Bookshelves, Multifunction Printer, Blinking Server Rack
     const { group, serverLeds } = createResourceRoomProps((m, t, tip) => this.registerInteractive(m, t, tip));
     this.scene.add(group);
     this.serverLeds = serverLeds;
+    group.children.forEach((ch, idx) => registerProp(`prop_res_${idx}`, ch));
 
     // Office Micro-Details (Water Dispenser, Coat Rack, Mini Pantry, Indoor Plants)
-    this.scene.add(createOfficeMicroDetails());
+    const micro = createOfficeMicroDetails();
+    this.scene.add(micro);
+    micro.children.forEach((ch, idx) => registerProp(`prop_micro_${idx}`, ch));
 
     // Web Portal Terminal Desk
     const kioskGrp = new THREE.Group();
@@ -878,6 +881,7 @@ export class Office3DScene {
     kScreen.rotation.x = -0.18;
     kioskGrp.add(kDesk, kScreen);
     this.scene.add(kioskGrp);
+    registerProp("prop_kiosk", kioskGrp);
     this.registerInteractive(kDesk, "resources", "🌐 Click mở UP MEDIA Web Portal");
     this.registerInteractive(kScreen, "resources", "🌐 Click mở UP MEDIA Web Portal");
   }
@@ -889,17 +893,19 @@ export class Office3DScene {
   }
 
   buildBuildModeHelpers() {
-    this.buildGridHelper = new THREE.GridHelper(36, 20, 0xff6b9d, 0xdfe6e9);
-    this.buildGridHelper.position.y = 0.16;
+    const gridDivs = 68;
+    const gridSize = gridDivs * GRID_STEP; // 122.4m exact (each cell = 1.8m, lines at k * 1.8)
+    this.buildGridHelper = new THREE.GridHelper(gridSize, gridDivs, 0xff6b9d, 0xdfe6e9);
+    this.buildGridHelper.position.set(0, 0.16, 0);
     this.buildGridHelper.visible = false;
     this.scene.add(this.buildGridHelper);
 
     this.buildPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 36),
+      new THREE.PlaneGeometry(gridSize, gridSize),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     this.buildPlane.rotation.x = -Math.PI / 2;
-    this.buildPlane.position.y = 0.16;
+    this.buildPlane.position.set(0, 0.16, 0);
     this.scene.add(this.buildPlane);
 
     this.hoverMarker = new THREE.Group();
@@ -919,15 +925,109 @@ export class Office3DScene {
   }
 
   setBuildRotation(rotY) {
+    this.buildRotY = rotY;
     if (this.hoverMarker) {
       this.hoverMarker.rotation.y = rotY;
+    }
+  }
+
+  snapPointToGrid(p) {
+    const tool = this.callbacks.getBuildTool?.();
+    if (tool === "wall") {
+      const cx = (Math.floor(p.x / GRID_STEP) + 0.5) * GRID_STEP;
+      const cz = (Math.floor(p.z / GRID_STEP) + 0.5) * GRID_STEP;
+      const half = GRID_STEP / 2;
+      const dir = ((Math.round(((this.buildRotY || 0) * 180) / Math.PI / 90) % 4) + 4) % 4;
+      if (dir === 0) return { gx: Number(cx.toFixed(2)), gz: Number((cz - half).toFixed(2)) };
+      if (dir === 1) return { gx: Number((cx + half).toFixed(2)), gz: Number(cz.toFixed(2)) };
+      if (dir === 2) return { gx: Number(cx.toFixed(2)), gz: Number((cz + half).toFixed(2)) };
+      return { gx: Number((cx - half).toFixed(2)), gz: Number(cz.toFixed(2)) };
+    }
+    return {
+      gx: Number(((Math.floor(p.x / GRID_STEP) + 0.5) * GRID_STEP).toFixed(2)),
+      gz: Number(((Math.floor(p.z / GRID_STEP) + 0.5) * GRID_STEP).toFixed(2))
+    };
+  }
+
+  setSelectedHighlight(root) {
+    if (this.selectedHighlightBox) {
+      this.scene.remove(this.selectedHighlightBox);
+      this.selectedHighlightBox.dispose?.();
+      this.selectedHighlightBox = null;
+    }
+    this.selectedDragRoot = root || null;
+    if (root) {
+      this.selectedHighlightBox = new THREE.BoxHelper(root, 0xffd43b);
+      this.scene.add(this.selectedHighlightBox);
     }
   }
 
   setBuildMode(enabled) {
     this.buildMode = enabled;
     this.buildGridHelper.visible = enabled;
-    if (!enabled) this.hoverMarker.visible = false;
+    if (!enabled) {
+      this.hoverMarker.visible = false;
+      this.setSelectedHighlight(null);
+    }
+    for (const rl of this.roomLabels) {
+      rl.el.classList.toggle("build-draggable", enabled);
+    }
+  }
+
+  syncRoomLabels(state, extraDepth = 0) {
+    for (const rl of this.roomLabels) rl.el.remove();
+    this.roomLabels = [];
+
+    const savedPos = state.officeLayout?.deptTagPositions || {};
+    const defaults = {
+      director: { x: -6.5, z: -4.2 - extraDepth, icon: "👑" },
+      media: { x: 3.4, z: -4.2 - extraDepth * 0.65, icon: "🎬" },
+      content: { x: -6.5, z: 2.2 - extraDepth * 0.35, icon: "✍️" },
+      account: { x: 0.6, z: 2.2 - extraDepth * 0.15, icon: "💼" },
+      marketing: { x: 7.2, z: -4.2 - extraDepth * 0.5, icon: "📣" }
+    };
+
+    const items = [];
+    const depts = state.departments || [];
+    let hasMarketing = false;
+
+    depts.forEach((d, idx) => {
+      const isMkt = /marketing/i.test(d.name || "") || d.id === "marketing";
+      if (isMkt) hasMarketing = true;
+      const def = defaults[d.id] || (isMkt ? defaults.marketing : null);
+      const custom = savedPos[d.id];
+      const x = custom?.x ?? def?.x ?? d.zone?.x ?? (-5.4 + (idx % 4) * 3.6);
+      const z = custom?.z ?? def?.z ?? d.zone?.z ?? (-1.8 - Math.floor(idx / 4) * 2.4);
+      const icon = def?.icon || (isMkt ? "📣" : "🏷️");
+      const label = /^(👑|🎬|✍️|💼|📣|📚|🏷️)/.test(d.name) ? d.name : `${icon} ${d.name}`;
+      items.push({ id: d.id, name: label, x, z });
+    });
+
+    if (!hasMarketing) {
+      const mPos = savedPos.marketing || defaults.marketing;
+      items.push({ id: "marketing", name: "📣 Phòng Marketing", x: mPos.x, z: mPos.z });
+    }
+
+    const resPos = savedPos.resources || { x: 7.0, z: 2.2 };
+    items.push({ id: "resources", name: "📚 Phòng Tài Nguyên", x: resPos.x, z: resPos.z });
+
+    for (const item of items) {
+      const el = document.createElement("div");
+      el.className = `room-label-3d${this.buildMode ? " build-draggable" : ""}`;
+      el.textContent = item.name;
+      el.dataset.deptTagId = item.id;
+      const rl = { id: item.id, el, pos: new THREE.Vector3(item.x, 2.25, item.z) };
+
+      el.addEventListener("pointerdown", (e) => {
+        if (!this.buildMode) return;
+        e.stopPropagation();
+        this.controls.enabled = false;
+        this.draggingDeptTag = rl;
+      });
+
+      this.labelsContainer.appendChild(el);
+      this.roomLabels.push(rl);
+    }
   }
 
   syncWithState(state) {
@@ -935,20 +1035,34 @@ export class Office3DScene {
     const empCount = (state.employees || []).length;
     const extraDepth = empCount > 12 ? Math.min(18, Math.ceil((empCount - 12) / 8) * 3) : 0;
     this.rebuildOfficeShell(extraDepth, layout.removedBaseWalls || []);
+    this.syncRoomLabels(state, extraDepth);
 
+    const prevMeta = this.selectedDragRoot?.userData?.dragMeta || null;
     while (this.dynamicGroup.children.length > 0) {
       this.dynamicGroup.remove(this.dynamicGroup.children[0]);
     }
 
-    for (const fl of layout.extraFloors || []) {
+    if (!this.extraFloorMat && (layout.extraFloors || []).length > 0) {
+      const tilePBR = createGrayTileFloorPBR(1, 1);
+      this.extraFloorMat = new THREE.MeshStandardMaterial({
+        map: tilePBR.map,
+        roughnessMap: tilePBR.roughnessMap,
+        bumpMap: tilePBR.bumpMap,
+        bumpScale: 0.018,
+        roughness: 0.42
+      });
+    }
+
+    (layout.extraFloors || []).forEach((fl, flIdx) => {
       const tile = new THREE.Mesh(
         new THREE.BoxGeometry(GRID_STEP, 0.22, GRID_STEP),
-        new THREE.MeshStandardMaterial({ color: 0xe6ccb2, roughness: 0.45 })
+        this.extraFloorMat
       );
       tile.position.set(fl.gx, 0.02, fl.gz);
       tile.receiveShadow = true;
+      tile.userData.dragMeta = { kind: "floor", index: flIdx };
       this.dynamicGroup.add(tile);
-    }
+    });
 
     const extraGlassMat = new THREE.MeshPhysicalMaterial({
       color: 0xeef7ff,
@@ -960,20 +1074,81 @@ export class Office3DScene {
     });
     const extraAlumMat = new THREE.MeshStandardMaterial({ color: 0x181a1f, metalness: 0.9, roughness: 0.25 });
 
-    for (const wl of layout.extraWalls || []) {
+    const extraFrostedMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false
+    });
+
+    (layout.extraWalls || []).forEach((wl, wlIdx) => {
       const wg = new THREE.Group();
       wg.position.set(wl.gx, 0, wl.gz);
       wg.rotation.y = wl.rotY || 0;
-      const glass = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP, 1.35, 0.06), extraGlassMat);
-      glass.position.set(0, 0.8, 0);
-      const topRail = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP, 0.06, 0.1), extraAlumMat);
-      topRail.position.set(0, 1.48, 0);
-      wg.add(glass, topRail);
+      const h = 1.55;
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP, h, 0.08), extraGlassMat);
+      glass.position.set(0, h / 2 + 0.12, 0);
+      const decal = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP + 0.005, 0.16, 0.085), extraFrostedMat);
+      decal.position.set(0, 0.95, 0);
+      const topRail = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP + 0.04, 0.06, 0.12), extraAlumMat);
+      topRail.position.set(0, h + 0.14, 0);
+      const botRail = new THREE.Mesh(new THREE.BoxGeometry(GRID_STEP + 0.04, 0.08, 0.12), extraAlumMat);
+      botRail.position.set(0, 0.16, 0);
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, h + 0.06, 0.08), extraAlumMat);
+      post.position.set(-GRID_STEP / 2, h / 2 + 0.14, 0);
+      const wallGrabHitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(GRID_STEP, h, 0.45),
+        new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+      );
+      wallGrabHitbox.position.set(0, h / 2 + 0.12, 0);
+      wg.add(glass, decal, topRail, botRail, post, wallGrabHitbox);
+      wg.userData.dragMeta = { kind: "wall", index: wlIdx, rotY: wl.rotY || 0 };
       this.dynamicGroup.add(wg);
-    }
+    });
 
     for (const d of layout.desks || []) {
-      this.dynamicGroup.add(createProWorkstation(d));
+      const deskGrp = createProWorkstation(d);
+      deskGrp.userData.dragMeta = { kind: "desk", id: d.id };
+      this.dynamicGroup.add(deskGrp);
+    }
+
+    this.cityEnv?.applyRemovedCityIds(layout.removedCityIds || []);
+    this.cityEnv?.applyMovedCityPositions(layout.movedCityPositions || {});
+
+    const movedProps = layout.movedOfficeProps || {};
+    for (const [pid, obj] of this.officePropMap.entries()) {
+      const m = movedProps[pid];
+      if (m) {
+        obj.position.x = m.x;
+        obj.position.z = m.z;
+      } else if (obj.userData._origPos) {
+        obj.position.x = obj.userData._origPos.x;
+        obj.position.z = obj.userData._origPos.z;
+      }
+    }
+
+    for (const item of layout.cityItems || []) {
+      const obj = this.cityEnv?.createCustomCityItem(item.type, item.gx, item.gz, item.rotY || 0);
+      if (obj) {
+        obj.userData.customCityItemId = item.id;
+        obj.userData.dragMeta = { kind: "custom_city", id: item.id };
+        this.dynamicGroup.add(obj);
+      }
+    }
+
+    if (prevMeta) {
+      const all = [
+        ...this.dynamicGroup.children,
+        ...Array.from(this.officePropMap.values()),
+        ...(this.cityEnv?.getRemovableCityRoots() || [])
+      ];
+      const match = all.find((o) => {
+        const m = o.userData?.dragMeta;
+        if (!m || m.kind !== prevMeta.kind) return false;
+        if (m.id !== undefined) return m.id === prevMeta.id;
+        return m.index === prevMeta.index;
+      });
+      this.setSelectedHighlight(match || null);
     }
 
     const currentIds = new Set(state.employees.map((e) => e.id));
@@ -1101,7 +1276,7 @@ export class Office3DScene {
       if (status === "offline" || status === "checked_out") {
         const actText =
           actor.logoutActivity === "vincom"
-            ? "🛍️ ĐANG DẠO VINCOM"
+            ? "🛒 ĐANG ĐI WINMART+"
             : actor.logoutActivity === "cinema"
             ? "🎬 ĐANG ĐI XEM PHIM"
             : "☕ ĐANG ĐI CÀ PHÊ";
@@ -1167,6 +1342,39 @@ export class Office3DScene {
 
     dom.addEventListener("pointerdown", (e) => {
       downPos = { x: e.clientX, y: e.clientY };
+      if (this.buildMode && this.callbacks.getBuildTool?.() === "move") {
+        const rect = dom.getBoundingClientRect();
+        this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        this.raycaster.setFromCamera(this.pointer, this.camera);
+
+        const dragTargets = [
+          ...this.dynamicGroup.children,
+          ...Array.from(this.officePropMap.values()),
+          ...(this.cityEnv?.getRemovableCityRoots() || [])
+        ];
+        const hits = this.raycaster.intersectObjects(dragTargets, true);
+        if (hits.length > 0) {
+          let cur = hits[0].object;
+          while (cur && !cur.userData?.dragMeta) cur = cur.parent;
+          if (cur?.userData?.dragMeta) {
+            const planeHits = this.raycaster.intersectObject(this.buildPlane);
+            const p = planeHits.length > 0 ? planeHits[0].point : cur.position;
+            this.controls.enabled = false;
+            this.setSelectedHighlight(cur);
+            this.draggingObject = {
+              root: cur,
+              meta: cur.userData.dragMeta,
+              offsetX: cur.position.x - p.x,
+              offsetZ: cur.position.z - p.z
+            };
+          } else {
+            this.setSelectedHighlight(null);
+          }
+        } else {
+          this.setSelectedHighlight(null);
+        }
+      }
     });
 
     dom.addEventListener("pointermove", (e) => {
@@ -1176,11 +1384,10 @@ export class Office3DScene {
       this.raycaster.setFromCamera(this.pointer, this.camera);
 
       if (this.buildMode) {
+        if (this.draggingDeptTag) return;
         const hits = this.raycaster.intersectObject(this.buildPlane);
         if (hits.length > 0) {
-          const p = hits[0].point;
-          const gx = Math.round(p.x / GRID_STEP) * GRID_STEP;
-          const gz = Math.round(p.z / GRID_STEP) * GRID_STEP;
+          const { gx, gz } = this.snapPointToGrid(hits[0].point);
           this.hoverMarker.position.set(gx, 0.18, gz);
           this.hoverMarker.visible = true;
         } else {
@@ -1205,6 +1412,51 @@ export class Office3DScene {
       }
     });
 
+    window.addEventListener("pointermove", (e) => {
+      if (!this.buildMode) return;
+      if (!this.draggingDeptTag && !this.draggingObject) return;
+      const rect = dom.getBoundingClientRect();
+      this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this.raycaster.setFromCamera(this.pointer, this.camera);
+      const hits = this.raycaster.intersectObject(this.buildPlane);
+      if (hits.length > 0) {
+        const p = hits[0].point;
+        if (this.draggingDeptTag) {
+          this.draggingDeptTag.pos.set(p.x, 2.25, p.z);
+        } else if (this.draggingObject) {
+          this.draggingObject.root.position.x = p.x + this.draggingObject.offsetX;
+          this.draggingObject.root.position.z = p.z + this.draggingObject.offsetZ;
+          if (this.selectedHighlightBox) this.selectedHighlightBox.update();
+        }
+      }
+    });
+
+    window.addEventListener("pointerup", () => {
+      if (this.draggingDeptTag) {
+        const dragged = this.draggingDeptTag;
+        this.draggingDeptTag = null;
+        this.controls.enabled = true;
+        this.callbacks.onMoveDeptTag?.(dragged.id, Number(dragged.pos.x.toFixed(2)), Number(dragged.pos.z.toFixed(2)));
+        return;
+      }
+      if (this.draggingObject) {
+        const drag = this.draggingObject;
+        this.draggingObject = null;
+        this.controls.enabled = true;
+        let fx = Number(drag.root.position.x.toFixed(2));
+        let fz = Number(drag.root.position.z.toFixed(2));
+        if (drag.meta.kind === "floor") {
+          fx = Number(((Math.floor(fx / GRID_STEP) + 0.5) * GRID_STEP).toFixed(2));
+          fz = Number(((Math.floor(fz / GRID_STEP) + 0.5) * GRID_STEP).toFixed(2));
+          drag.root.position.x = fx;
+          drag.root.position.z = fz;
+        }
+        if (this.selectedHighlightBox) this.selectedHighlightBox.update();
+        this.callbacks.onMoveAnyObject?.(drag.meta, fx, fz);
+      }
+    });
+
     dom.addEventListener("pointerup", (e) => {
       const dist = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
       if (dist > 6) return;
@@ -1215,12 +1467,32 @@ export class Office3DScene {
       this.raycaster.setFromCamera(this.pointer, this.camera);
 
       if (this.buildMode) {
+        const hitInfo = { cityItemId: null, customCityItemId: null };
+        const cityTargets = [
+          ...(this.cityEnv?.getRemovableCityRoots() || []),
+          ...this.dynamicGroup.children.filter((c) => c.userData?.customCityItemId)
+        ];
+        const cityHits = this.raycaster.intersectObjects(cityTargets, true);
+        if (cityHits.length > 0) {
+          let cur = cityHits[0].object;
+          while (cur) {
+            if (cur.userData?.customCityItemId) {
+              hitInfo.customCityItemId = cur.userData.customCityItemId;
+              break;
+            }
+            if (cur.userData?.cityItemId) {
+              hitInfo.cityItemId = cur.userData.cityItemId;
+              break;
+            }
+            cur = cur.parent;
+          }
+        }
         const hits = this.raycaster.intersectObject(this.buildPlane);
         if (hits.length > 0) {
-          const p = hits[0].point;
-          const gx = Number((Math.round(p.x / GRID_STEP) * GRID_STEP).toFixed(2));
-          const gz = Number((Math.round(p.z / GRID_STEP) * GRID_STEP).toFixed(2));
-          this.callbacks.onBuildClick?.(gx, gz);
+          const { gx, gz } = this.snapPointToGrid(hits[0].point);
+          this.callbacks.onBuildClick?.(gx, gz, hitInfo);
+        } else if (hitInfo.cityItemId || hitInfo.customCityItemId) {
+          this.callbacks.onBuildClick?.(0, 0, hitInfo);
         }
         return;
       }

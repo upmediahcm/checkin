@@ -43,7 +43,8 @@ function createInitialData() {
       { id: "director", name: "Phòng Giám Đốc", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#feca57", zone: { x: -7, z: -5, w: 6, d: 5 } },
       { id: "media", name: "Phòng Quay Dựng / Media", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#ff9ff3", zone: { x: 1, z: -5, w: 8, d: 5 } },
       { id: "content", name: "Phòng Content / Social", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#54a0ff", zone: { x: -7, z: 2, w: 6, d: 6 } },
-      { id: "account", name: "Phòng Account / Sales", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#1dd1a1", zone: { x: 1, z: 2, w: 5, d: 6 } }
+      { id: "account", name: "Phòng Account / Sales", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#1dd1a1", zone: { x: 1, z: 2, w: 5, d: 6 } },
+      { id: "marketing", name: "Phòng Marketing", defaultStartTime: "09:00", defaultEndTime: "16:00", color: "#fd79a8", zone: { x: 7.2, z: -4.2, w: 5, d: 5 } }
     ],
     employees: [
       { id: "emp_1", code: "admin", email: "admin@upmedia.vn", password: "Bn123456@", name: "Giám Đốc UP MEDIA", role: "admin", deptId: "director", chibiType: 4, gender: "female", deskId: "desk_dir_1", customStartTime: "" },
