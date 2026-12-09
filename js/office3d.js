@@ -70,8 +70,8 @@ export class Office3DScene {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xcde7ff);
-    // Zero fog around UP MEDIA & nearby streets (<72m); gentle mist only on distant skyline (72m-148m)
-    this.scene.fog = new THREE.Fog(0xdbeafe, 72, 148);
+    // Zero fog around UP MEDIA & nearby city (<118m from camera); gentle mist only on far horizon (118m-240m)
+    this.scene.fog = new THREE.Fog(0xdbeafe, 118, 240);
 
     this.raycaster = new THREE.Raycaster();
     this.pointer = new THREE.Vector2();
