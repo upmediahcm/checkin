@@ -136,18 +136,49 @@
         <button class="build-tool active" data-build-tool="floor">🟩 Thêm ô sàn</button>
         <button class="build-tool" data-build-tool="wall">🧱 Đặt vách ngăn</button>
         <button class="build-tool" data-build-tool="desk">🪑 Đặt bàn + ghế</button>
-        <button class="build-tool" data-build-tool="move">✋ Di chuyển bàn</button>
+        <button class="build-tool" data-build-tool="city_asset">🏛️ Thêm kiến trúc</button>
+        <button class="build-tool" data-build-tool="move">✋ Di chuyển tự do</button>
         <button class="build-tool" data-build-tool="rotate">🔄 Xoay bàn/vách</button>
         <button class="build-tool" data-build-tool="erase">🗑️ Xóa (gốc &amp; mới)</button>
+        <button class="build-tool" data-build-tool="erase_city">🧹 Xóa cảnh quan</button>
       </div>
       <div class="build-options">
         <label>Phòng ban cho vách/bàn:
           <select id="build-dept-select"></select>
         </label>
+        <label id="build-asset-wrap" class="hidden">Mẫu kiến trúc:
+          <select id="build-asset-select">
+            <optgroup label="🌿 Cây xanh & Tiểu cảnh">
+              <option value="tree_lush">🌳 Cây xanh tán lớn</option>
+              <option value="tree_palm">🌴 Cây cọ nhiệt đới</option>
+              <option value="fountain">⛲ Đài phun nước</option>
+            </optgroup>
+            <optgroup label="🏢 Tòa nhà">
+              <option value="bldg_glass_large">🏢 Chung cư Kính Xanh Lớn</option>
+              <option value="bldg_twin_h">🏢 Chung cư Song Lập Chữ H</option>
+              <option value="bldg_slab_i">🏢 Chung cư Kính Xanh Chữ I</option>
+              <option value="bldg_coral">🏢 Chung cư San Hô</option>
+              <option value="bldg_blue">🏢 Tòa nhà Kính Xanh</option>
+              <option value="bldg_yellow">🏠 Nhà phố Vàng Nắng</option>
+              <option value="bldg_mint">🏢 Tháp Văn phòng Mint</option>
+            </optgroup>
+            <optgroup label="🏪 Cửa hàng">
+              <option value="store_highlands">☕ Highlands Coffee</option>
+              <option value="store_trungnguyen">☕ Trung Nguyên Legend</option>
+              <option value="store_gs25">🏪 Cửa hàng GS25</option>
+              <option value="store_winmart">🛒 Siêu thị WinMart+</option>
+              <option value="store_tlj">🥐 Tiệm bánh TOUS les JOURS</option>
+              <option value="store_mbbank">🏦 Ngân hàng MB Bank</option>
+              <option value="store_fashion">📱 Thế Giới Di Động</option>
+              <option value="store_bookstore">📚 Nhà sách FAHASA Tân Định</option>
+            </optgroup>
+          </select>
+        </label>
         <button id="btn-build-rotate" class="btn btn-sm btn-secondary" title="Xoay hướng 4 chiều (phím R)">🧭 Hướng đặt: <span id="build-rot-label">0° (Nhìn lên)</span></button>
+        <button id="btn-restore-base-walls" class="btn btn-sm btn-secondary" title="Khôi phục lại các vách kính gốc đã xóa">↺ Khôi phục vách gốc</button>
         <button id="btn-add-dept-quick" class="btn btn-sm btn-primary">+ Thêm phòng mới</button>
       </div>
-      <div class="build-tip">Click lên lưới 3D để đặt, xoay 4 chiều (hoặc nhấn phím R) hoặc xóa cả bàn/vách ngăn gốc!</div>
+      <div class="build-tip">Chọn "✋ Di chuyển tự do" để nắm &amp; kéo thả mọi vật thể (cây, nhà, bàn ghế, vách kính, kệ sách...) hoặc click lưới để đặt!</div>
     </div>
   </div>
 
@@ -177,6 +208,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=20261209_8"></script>
+  <script type="module" src="js/main.js?v=20261209_9"></script>
 </body>
 </html>
