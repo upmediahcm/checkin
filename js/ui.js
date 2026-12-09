@@ -38,6 +38,7 @@ export class UIController {
     this.adminTab = "staff";
     this.managerTab = "team";
     this.tasksTab = "mine";
+    this.tasksFilterEmpId = "all";
 
     this.backdrop = document.getElementById("modal-backdrop");
     this.modalTitle = document.getElementById("modal-title");
@@ -485,7 +486,36 @@ export class UIController {
     const allTasks = [...store.state.tasks].sort(
       (a, b) => (a.status === "pending" ? -1 : 1) - (b.status === "pending" ? -1 : 1)
     );
-    const list = this.tasksTab === "mine" ? allTasks.filter((t) => t.assignedTo === user.id) : allTasks;
+
+    let filterBarHtml = "";
+    let list = [];
+    if (this.tasksTab === "mine") {
+      list = allTasks.filter((t) => t.assignedTo === user.id);
+    } else {
+      const assignedIds = [...new Set(allTasks.map((t) => t.assignedTo).filter(Boolean))];
+      if (this.tasksFilterEmpId !== "all" && !assignedIds.includes(this.tasksFilterEmpId)) {
+        this.tasksFilterEmpId = "all";
+      }
+      const filterButtons = assignedIds
+        .map((empId) => {
+          const emp = store.state.employees.find((e) => e.id === empId);
+          if (!emp) return "";
+          const count = allTasks.filter((t) => t.assignedTo === empId).length;
+          const preset = CHIBI_PRESETS[emp.chibiType % CHIBI_PRESETS.length];
+          const isActive = this.tasksFilterEmpId === empId;
+          return `<button type="button" class="btn btn-sm ${isActive ? "btn-primary" : "btn-secondary"} task-emp-filter-btn" data-filter-emp="${empId}">${preset.icon} ${escapeHtml(emp.name)} (${count})</button>`;
+        })
+        .filter(Boolean)
+        .join("");
+
+      filterBarHtml = `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">
+          <button type="button" class="btn btn-sm ${this.tasksFilterEmpId === "all" ? "btn-primary" : "btn-secondary"} task-emp-filter-btn" data-filter-emp="all">👥 Tất cả (${allTasks.length})</button>
+          ${filterButtons}
+        </div>`;
+
+      list = this.tasksFilterEmpId === "all" ? allTasks : allTasks.filter((t) => t.assignedTo === this.tasksFilterEmpId);
+    }
 
     let contentHtml = "";
     if (list.length === 0) {
@@ -508,7 +538,11 @@ export class UIController {
               </div>
               <p style="font-size:13px;margin-bottom:8px;">${escapeHtml(t.description)}</p>
               <div style="font-size:12px;color:#636e72;margin-bottom:10px;">
-                ${this.tasksTab === "all" ? `Thực hiện: <strong>${escapeHtml(assignee?.name || "Không rõ")}</strong> (${escapeHtml(dept?.name || "-")}) • ` : ""}
+                ${
+                  this.tasksTab === "all"
+                    ? `Thực hiện: <span class="task-assignee-blink">${escapeHtml(assignee?.name || "Không rõ")}</span> (${escapeHtml(dept?.name || "-")}) • `
+                    : ""
+                }
                 Giao bởi: <strong>${escapeHtml(assigner?.name || "Quản lý")}</strong> • Hạn chót: <strong>${t.deadline ? new Date(t.deadline).toLocaleString("vi-VN") : "-"}</strong>
               </div>
               ${
@@ -532,11 +566,18 @@ export class UIController {
         .join("");
     }
 
-    this.modalBody.innerHTML = tabs + contentHtml;
+    this.modalBody.innerHTML = tabs + filterBarHtml + contentHtml;
 
     this.modalBody.querySelectorAll("[data-ttab]").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.tasksTab = btn.dataset.ttab;
+        this.renderMyTasksModal();
+      });
+    });
+
+    this.modalBody.querySelectorAll(".task-emp-filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.tasksFilterEmpId = btn.dataset.filterEmp;
         this.renderMyTasksModal();
       });
     });
