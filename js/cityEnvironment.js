@@ -2548,6 +2548,19 @@ export class SaigonCityEnvironment {
     }
   }
 
+  setLowQualityMode(enabled) {
+    this.lowQualityMode = !!enabled;
+    this.vehicles.forEach((v, idx) => {
+      v.mesh.visible = !enabled || idx < 4;
+    });
+    this.pigeons.forEach((p) => {
+      p.mesh.visible = !enabled;
+    });
+    if (this.airplane && enabled) {
+      this.airplane.visible = false;
+    }
+  }
+
   setNightMode(isNight) {
     for (const vl of this.vehicleLights) {
       vl.headMat.emissiveIntensity = isNight ? 2.8 : 0.45;
@@ -2616,7 +2629,7 @@ export class SaigonCityEnvironment {
     }
 
     // 5. Commercial Airliner periodic sky flyby
-    if (this.airplane) {
+    if (this.airplane && !this.lowQualityMode) {
       this.airplaneTimer = (this.airplaneTimer + dt) % 26;
       if (this.airplaneTimer < 14) {
         this.airplane.visible = true;

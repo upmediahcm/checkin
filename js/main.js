@@ -1,5 +1,5 @@
 import { CHIBI_PRESETS, getTodayDateStr, store } from "./store.js?v=20261209_9";
-import { Office3DScene } from "./office3d.js?v=20261210_1";
+import { Office3DScene } from "./office3d.js?v=20261210_2";
 import { UIController, showToast } from "./ui.js?v=20261209_9";
 import { getBrowserLocation, haversineDistanceMeters, watchBrowserLocation } from "./gps.js";
 import { soundManager } from "./soundManager.js";
@@ -58,6 +58,8 @@ class App {
 
     this.bindLoginEvents();
     this.bindHudEvents();
+    const savedLowPerf = localStorage.getItem("upmedia_low_perf") === "1";
+    this.applyLowPerfMode(savedLowPerf, false);
     soundManager.initGlobalAudio();
     this.startClock();
     this.startGpsWatcher();
@@ -83,14 +85,47 @@ class App {
     });
   }
 
+  async tryLockMobileLandscape() {
+    const isMobile =
+      window.matchMedia?.("(pointer: coarse)")?.matches ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+    if (!isMobile) return;
+    try {
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen().catch(() => {});
+      }
+      if (screen.orientation?.lock) {
+        await screen.orientation.lock("landscape");
+      }
+    } catch {
+      // iOS Safari or non-fullscreen browsers may disallow programmatic orientation lock
+    }
+  }
+
   async loginSuccess(emp) {
     this.currentUser = emp;
     soundManager.playActionSuccess();
     document.getElementById("login-overlay").classList.add("hidden");
     document.getElementById("hud-root").classList.remove("hidden");
+    this.tryLockMobileLandscape();
     await store.setEmployeeLoggedOut(emp.id, false);
     this.updateHud();
     this.refreshGps();
+  }
+
+  applyLowPerfMode(enabled, notify = true) {
+    this.scene3d?.setLowQualityMode(enabled);
+    const btn = document.getElementById("btn-toggle-low-perf");
+    if (btn) {
+      btn.textContent = enabled ? "⚡ Đồ họa: Nhẹ" : "⚡ Đồ họa: Cao";
+      btn.classList.toggle("btn-hud-accent", enabled);
+    }
+    if (notify) {
+      showToast(
+        enabled ? "⚡ Đã bật Đồ họa Nhẹ (giảm lag cho máy cấu hình yếu)" : "✨ Đã bật Đồ họa Cao",
+        "info"
+      );
+    }
   }
 
   async logout() {
@@ -172,6 +207,13 @@ class App {
     document.getElementById("btn-toggle-sfx")?.addEventListener("click", (e) => {
       const on = soundManager.toggleSfx();
       e.currentTarget.textContent = on ? "🔊 SFX: Bật" : "🔕 SFX: Tắt";
+    });
+
+    document.getElementById("btn-toggle-low-perf")?.addEventListener("click", () => {
+      const next = localStorage.getItem("upmedia_low_perf") !== "1";
+      localStorage.setItem("upmedia_low_perf", next ? "1" : "0");
+      this.applyLowPerfMode(next, true);
+      soundManager.playClick?.();
     });
 
     // Build mode controls

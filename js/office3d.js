@@ -26,7 +26,7 @@ import {
   createResourceRoomProps,
   createStudioCameraRig
 } from "./propsFactory.js";
-import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261209_9";
+import { SaigonCityEnvironment } from "./cityEnvironment.js?v=20261210_2";
 
 const GRID_STEP = 1.8;
 
@@ -86,6 +86,7 @@ export class Office3DScene {
     this.draggingObject = null;
     this.selectedDragRoot = null;
     this.selectedHighlightBox = null;
+    this.lowQualityMode = false;
     this.roomLabels = [];
     this.serverLeds = [];
     this.streetLampLights = [];
@@ -1914,6 +1915,21 @@ export class Office3DScene {
     }
   }
 
+  setLowQualityMode(enabled) {
+    this.lowQualityMode = !!enabled;
+    if (this.renderer) {
+      this.renderer.setPixelRatio(enabled ? 1 : Math.min(window.devicePixelRatio, 2));
+      this.renderer.shadowMap.enabled = !enabled;
+    }
+    if (this.sunLight) {
+      this.sunLight.castShadow = !enabled;
+    }
+    for (const cl of this.clouds || []) {
+      cl.grp.visible = !enabled;
+    }
+    this.cityEnv?.setLowQualityMode(enabled);
+  }
+
   animate() {
     requestAnimationFrame(() => this.animate());
     const dt = Math.min(this.clock.getDelta(), 0.05);
@@ -2235,6 +2251,10 @@ export class Office3DScene {
       }
     }
 
-    this.composer.render();
+    if (this.lowQualityMode) {
+      this.renderer.render(this.scene, this.camera);
+    } else {
+      this.composer.render();
+    }
   }
 }
